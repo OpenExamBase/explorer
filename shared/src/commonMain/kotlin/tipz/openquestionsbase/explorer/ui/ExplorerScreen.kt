@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalLayoutApi::class)
+
 package tipz.openquestionsbase.explorer.ui
 
 import androidx.compose.foundation.BorderStroke
@@ -8,6 +10,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.FlowRowScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,6 +33,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -218,6 +225,7 @@ fun ExplorerScreen(
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 880.dp
+        val compactTopBar = maxWidth < 720.dp
         val activeDocument = documents.firstOrNull { it.id == selectedDocumentId }
             ?: documents.firstOrNull()
         val practiceDocument = practice?.documentId?.let { id ->
@@ -228,7 +236,7 @@ fun ExplorerScreen(
         Scaffold(
             topBar = {
                 ExplorerTopBar(
-                    title = "OpenQuestionsExplorer",
+                    title = "Open Questions Explorer",
                     subtitle = if (loading) {
                         "Loading question bank…"
                     } else if (showingPractice) {
@@ -240,6 +248,7 @@ fun ExplorerScreen(
                     onToggleTheme = onToggleTheme,
                     onImport = { showImport = true },
                     onOpenDatabase = ::openDatabase,
+                    compact = compactTopBar,
                     showBack = !wide && (showingPractice || selectedDocumentId != null),
                     onBack = {
                         if (showingPractice) {
@@ -397,6 +406,7 @@ private fun ExplorerTopBar(
     onToggleTheme: () -> Unit,
     onImport: () -> Unit,
     onOpenDatabase: () -> Unit,
+    compact: Boolean,
     showBack: Boolean,
     onBack: () -> Unit,
 ) {
@@ -404,18 +414,20 @@ private fun ExplorerTopBar(
         navigationIcon = {
             if (showBack) {
                 TextButton(onClick = onBack) {
-                    Text("← Library")
+                    Text(if (compact) "←" else "← Library")
                 }
             } else {
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(if (compact) 4.dp else 8.dp))
             }
         },
         title = {
-            Column {
+            Column(Modifier.fillMaxWidth()) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = subtitle,
@@ -427,16 +439,51 @@ private fun ExplorerTopBar(
             }
         },
         actions = {
-            TextButton(onClick = onOpenDatabase) {
-                Text("Open database")
+            if (compact) {
+                var actionsExpanded by remember { mutableStateOf(false) }
+                Box {
+                    TextButton(onClick = { actionsExpanded = true }) {
+                        Text("⋯")
+                    }
+                    DropdownMenu(
+                        expanded = actionsExpanded,
+                        onDismissRequest = { actionsExpanded = false },
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Open database") },
+                            onClick = {
+                                actionsExpanded = false
+                                onOpenDatabase()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Paste YAML") },
+                            onClick = {
+                                actionsExpanded = false
+                                onImport()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(if (darkTheme) "☀ Light" else "☾ Dark") },
+                            onClick = {
+                                actionsExpanded = false
+                                onToggleTheme()
+                            },
+                        )
+                    }
+                }
+            } else {
+                TextButton(onClick = onOpenDatabase) {
+                    Text("Open database")
+                }
+                TextButton(onClick = onImport) {
+                    Text("Paste YAML")
+                }
+                TextButton(onClick = onToggleTheme) {
+                    Text(if (darkTheme) "☀ Light" else "☾ Dark")
+                }
+                Spacer(Modifier.width(8.dp))
             }
-            TextButton(onClick = onImport) {
-                Text("Paste YAML")
-            }
-            TextButton(onClick = onToggleTheme) {
-                Text(if (darkTheme) "☀ Light" else "☾ Dark")
-            }
-            Spacer(Modifier.width(8.dp))
         },
         colors = TopAppBarDefaults.topAppBarColors(
             containerColor = MaterialTheme.colorScheme.surface,
@@ -645,7 +692,7 @@ private fun DocumentListItem(
                 }
             }
             Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            StatPillRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 StatPill("${document.questionCount} Q")
                 StatPill("${document.totalMarks} marks")
             }
@@ -790,7 +837,7 @@ private fun DocumentHeader(
             }
 
             Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            StatPillRow {
                 document.metadata.date?.let { date ->
                     StatPill(
                         text = date,
@@ -874,7 +921,7 @@ private fun PracticePane(
                         } else {
                             "Time left: ${PracticeTime.format(session.remainingSeconds ?: 0L)}"
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        StatPillRow {
                             StatPill(
                                 text = timeText,
                                 container = MaterialTheme.colorScheme.tertiaryContainer,
@@ -1149,6 +1196,20 @@ private fun EmptyState(
 }
 
 @Composable
+private fun StatPillRow(
+    modifier: Modifier = Modifier,
+    horizontalArrangement: Arrangement.Horizontal = Arrangement.spacedBy(8.dp),
+    content: @Composable FlowRowScope.() -> Unit,
+) {
+    FlowRow(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = horizontalArrangement,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        content = content,
+    )
+}
+
+@Composable
 private fun StatPill(
     text: String,
     container: Color = MaterialTheme.colorScheme.surfaceVariant,
@@ -1163,6 +1224,7 @@ private fun StatPill(
             text = text,
             modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
             style = MaterialTheme.typography.labelSmall,
+            maxLines = 1,
         )
     }
 }

@@ -75,7 +75,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
-          name: OpenQuestionsExplorer ${{ github.ref_name }}
+          name: Open Questions Explorer ${{ github.ref_name }}
           body: Cross-platform build artifacts for ${{ github.ref_name }}.
           generate_release_notes: true
           make_latest: true
