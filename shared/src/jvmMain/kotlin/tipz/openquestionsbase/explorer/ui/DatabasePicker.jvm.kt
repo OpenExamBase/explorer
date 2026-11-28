@@ -3,12 +3,11 @@ package tipz.openquestionsbase.explorer.ui
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import kotlinx.coroutines.launch
 import tipz.openquestionsbase.explorer.data.DatabasePickResult
 import tipz.openquestionsbase.explorer.data.DatabasePickerLauncher
 import tipz.openquestionsbase.explorer.data.JvmDatabaseSource
+import java.awt.EventQueue
 import java.awt.FileDialog
 import java.awt.Frame
 import java.io.File
@@ -17,16 +16,17 @@ import java.io.File
 actual fun rememberDatabasePicker(
     onResult: (DatabasePickResult) -> Unit,
 ): DatabasePickerLauncher {
-    val scope = rememberCoroutineScope()
     val currentOnResult by rememberUpdatedState(onResult)
 
     return remember {
         DatabasePickerLauncher(isSupported = true) {
-            scope.launch {
+            // AWT dialogs must run on the event dispatch thread, and a modal
+            // dialog must never block a Compose coroutine/dispatcher.
+            EventQueue.invokeLater {
                 val configFile = chooseConfigFile()
                 if (configFile == null) {
                     currentOnResult(DatabasePickResult.Cancelled)
-                    return@launch
+                    return@invokeLater
                 }
 
                 val root = configFile.parentFile
