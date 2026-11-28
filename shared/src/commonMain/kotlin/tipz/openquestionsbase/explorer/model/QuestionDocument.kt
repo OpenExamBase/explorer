@@ -5,6 +5,8 @@ package tipz.openquestionsbase.explorer.model
  */
 data class QuestionDocument(
     val id: String,
+    val identifier: String? = null,
+    val type: String? = null,
     val sourceName: String,
     val metadata: DocumentMetadata,
     val questions: List<Question>,
@@ -14,6 +16,9 @@ data class QuestionDocument(
 ) {
     val title: String
         get() = metadata.title?.takeIf { it.isNotBlank() } ?: sourceName.substringAfterLast('/')
+
+    val responseType: String
+        get() = "${type?.takeIf { it.isNotBlank() } ?: "question_paper"}_response"
 
     val displayTopic: String?
         get() = configTopics

@@ -40,6 +40,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,13 +53,25 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import tipz.openquestionsbase.explorer.data.DatabasePickResult
+import tipz.openquestionsbase.explorer.data.PracticeTime
 import tipz.openquestionsbase.explorer.data.QuestionRepository
+import tipz.openquestionsbase.explorer.data.ResponseYamlWriter
 import tipz.openquestionsbase.explorer.getPlatform
 import tipz.openquestionsbase.explorer.model.Question
 import tipz.openquestionsbase.explorer.model.QuestionDocument
 import tipz.openquestionsbase.explorer.model.QuestionPart
+
+private data class PracticeSession(
+    val sessionId: Long,
+    val documentId: String,
+    val responseIdentifier: String,
+    val timeLimitSeconds: Long?,
+    val remainingSeconds: Long?,
+    val expired: Boolean = false,
+)
 
 @Composable
 fun ExplorerScreen(
@@ -79,6 +92,29 @@ fun ExplorerScreen(
     var questionQuery by remember { mutableStateOf("") }
     var showImport by remember { mutableStateOf(false) }
     var rawDocument by remember { mutableStateOf<QuestionDocument?>(null) }
+    var practice by remember { mutableStateOf<PracticeSession?>(null) }
+    var practiceResponses by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var practiceNotice by remember { mutableStateOf<String?>(null) }
+    var pendingResponseYaml by remember { mutableStateOf<String?>(null) }
+    var responseYamlPreview by remember { mutableStateOf<String?>(null) }
+
+    val responseSaver = rememberResponseSaver { result ->
+        when (result) {
+            ResponseSaveResult.Cancelled -> {
+                practiceNotice = "Save cancelled."
+            }
+
+            is ResponseSaveResult.Failure -> {
+                practiceNotice = result.message
+                pendingResponseYaml?.let { responseYamlPreview = it }
+            }
+
+            is ResponseSaveResult.Saved -> {
+                practiceNotice = "Responses saved to ${result.path}"
+                pendingResponseYaml = null
+            }
+        }
+    }
 
     val picker = rememberDatabasePicker { result ->
         when (result) {
@@ -96,6 +132,11 @@ fun ExplorerScreen(
                         selectedDocumentId = null
                         libraryQuery = ""
                         questionQuery = ""
+                        practice = null
+                        practiceResponses = emptyMap()
+                        practiceNotice = null
+                        pendingResponseYaml = null
+                        responseYamlPreview = null
                     }
                     errors = load.errors
                     loading = false
@@ -109,10 +150,80 @@ fun ExplorerScreen(
         picker.launch()
     }
 
+    fun startPractice(document: QuestionDocument) {
+        val limitSeconds = PracticeTime.parseSeconds(document.metadata.timeLimit)
+        practice = PracticeSession(
+            sessionId = (practice?.sessionId ?: 0L) + 1L,
+            documentId = document.id,
+            responseIdentifier = ResponseYamlWriter.randomUuid(),
+            timeLimitSeconds = limitSeconds,
+            remainingSeconds = limitSeconds,
+        )
+        practiceResponses = emptyMap()
+        practiceNotice = null
+        pendingResponseYaml = null
+    }
+
+    fun exitPractice() {
+        practice = null
+        practiceResponses = emptyMap()
+        practiceNotice = null
+        pendingResponseYaml = null
+    }
+
+    fun buildResponseYaml(): Pair<QuestionDocument, String>? {
+        val session = practice ?: return null
+        val document = documents.firstOrNull { it.id == session.documentId } ?: return null
+        val yaml = ResponseYamlWriter.write(
+            document = document,
+            responses = practiceResponses,
+            identifier = session.responseIdentifier,
+        )
+        return document to yaml
+    }
+
+    fun saveResponses() {
+        val (document, yaml) = buildResponseYaml() ?: return
+        if (document.questions.none { practiceResponses[it.id].orEmpty().isNotBlank() }) {
+            practiceNotice = "Write at least one response before saving."
+            return
+        }
+        pendingResponseYaml = yaml
+        practiceNotice = null
+        responseSaver.save(responseFileName(document), yaml)
+    }
+
+    fun previewResponses() {
+        val (_, yaml) = buildResponseYaml() ?: return
+        responseYamlPreview = yaml
+    }
+
+    val activeSession = practice
+    LaunchedEffect(activeSession?.sessionId, activeSession?.timeLimitSeconds) {
+        val session = activeSession ?: return@LaunchedEffect
+        val limitSeconds = session.timeLimitSeconds ?: return@LaunchedEffect
+        var remaining = limitSeconds
+
+        while (remaining > 0 && practice?.sessionId == session.sessionId) {
+            delay(1000)
+            remaining--
+            val current = practice
+            if (current?.sessionId != session.sessionId) break
+            practice = current.copy(
+                remainingSeconds = remaining,
+                expired = remaining == 0L,
+            )
+        }
+    }
+
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 880.dp
         val activeDocument = documents.firstOrNull { it.id == selectedDocumentId }
             ?: documents.firstOrNull()
+        val practiceDocument = practice?.documentId?.let { id ->
+            documents.firstOrNull { it.id == id }
+        }
+        val showingPractice = practice != null && practiceDocument != null
 
         Scaffold(
             topBar = {
@@ -120,6 +231,8 @@ fun ExplorerScreen(
                     title = "OpenQuestionsExplorer",
                     subtitle = if (loading) {
                         "Loading question bank…"
+                    } else if (showingPractice) {
+                        "Practice · ${practiceDocument.title}"
                     } else {
                         "$databaseName · ${documents.size} paper${if (documents.size == 1) "" else "s"}"
                     },
@@ -127,10 +240,14 @@ fun ExplorerScreen(
                     onToggleTheme = onToggleTheme,
                     onImport = { showImport = true },
                     onOpenDatabase = ::openDatabase,
-                    showBack = !wide && selectedDocumentId != null,
+                    showBack = !wide && (showingPractice || selectedDocumentId != null),
                     onBack = {
-                        selectedDocumentId = null
-                        questionQuery = ""
+                        if (showingPractice) {
+                            exitPractice()
+                        } else {
+                            selectedDocumentId = null
+                            questionQuery = ""
+                        }
                     },
                 )
             },
@@ -148,22 +265,58 @@ fun ExplorerScreen(
                         onSelect = { document ->
                             selectedDocumentId = document.id
                             questionQuery = ""
+                            exitPractice()
                         },
                         errors = errors,
                         origin = databaseOrigin,
                         notice = pickerNotice,
                     )
                     VerticalDivider()
-                    DocumentPane(
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
-                        document = activeDocument,
-                        query = questionQuery,
-                        onQueryChange = { questionQuery = it },
-                        onShowRaw = { activeDocument?.let { rawDocument = it } },
-                        onOpenImport = { showImport = true },
-                        onOpenDatabase = ::openDatabase,
-                    )
+                    val session = practice
+                    val target = practiceDocument
+                    if (session != null && target != null) {
+                        PracticePane(
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            document = target,
+                            session = session,
+                            responses = practiceResponses,
+                            onResponseChange = { id, value ->
+                                practiceResponses = practiceResponses + (id to value)
+                            },
+                            onExit = ::exitPractice,
+                            onSave = ::saveResponses,
+                            onPreview = ::previewResponses,
+                            notice = practiceNotice,
+                            canSaveFiles = responseSaver.isSupported,
+                        )
+                    } else {
+                        DocumentPane(
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            document = activeDocument,
+                            query = questionQuery,
+                            onQueryChange = { questionQuery = it },
+                            onShowRaw = { activeDocument?.let { rawDocument = it } },
+                            onStartPractice = { activeDocument?.let(::startPractice) },
+                            onOpenImport = { showImport = true },
+                            onOpenDatabase = ::openDatabase,
+                        )
+                    }
                 }
+
+                practice != null && practiceDocument != null -> PracticePane(
+                    modifier = Modifier.fillMaxSize().padding(padding),
+                    document = practiceDocument,
+                    session = practice!!,
+                    responses = practiceResponses,
+                    onResponseChange = { id, value ->
+                        practiceResponses = practiceResponses + (id to value)
+                    },
+                    onExit = ::exitPractice,
+                    onSave = ::saveResponses,
+                    onPreview = ::previewResponses,
+                    notice = practiceNotice,
+                    canSaveFiles = responseSaver.isSupported,
+                )
 
                 selectedDocumentId == null || activeDocument == null -> LibraryPane(
                     modifier = Modifier.fillMaxSize().padding(padding),
@@ -174,6 +327,7 @@ fun ExplorerScreen(
                     onSelect = { document ->
                         selectedDocumentId = document.id
                         questionQuery = ""
+                        exitPractice()
                     },
                     errors = errors,
                     origin = databaseOrigin,
@@ -186,6 +340,7 @@ fun ExplorerScreen(
                     query = questionQuery,
                     onQueryChange = { questionQuery = it },
                     onShowRaw = { rawDocument = activeDocument },
+                    onStartPractice = { startPractice(activeDocument) },
                     onOpenImport = { showImport = true },
                     onOpenDatabase = ::openDatabase,
                 )
@@ -207,14 +362,28 @@ fun ExplorerScreen(
                 selectedDocumentId = document.id
                 questionQuery = ""
                 showImport = false
+                exitPractice()
             },
         )
     }
 
     rawDocument?.let { document ->
         RawYamlDialog(
-            document = document,
+            title = "Raw YAML · ${document.title}",
+            yaml = document.rawYaml,
             onDismiss = { rawDocument = null },
+        )
+    }
+
+    responseYamlPreview?.let { yaml ->
+        RawYamlDialog(
+            title = "Response YAML · ${
+                practice?.documentId
+                    ?.let { id -> documents.firstOrNull { it.id == id }?.title }
+                    .orEmpty()
+            }",
+            yaml = yaml,
+            onDismiss = { responseYamlPreview = null },
         )
     }
 }
@@ -491,6 +660,7 @@ private fun DocumentPane(
     query: String,
     onQueryChange: (String) -> Unit,
     onShowRaw: () -> Unit,
+    onStartPractice: () -> Unit,
     onOpenImport: () -> Unit,
     onOpenDatabase: () -> Unit,
 ) {
@@ -517,7 +687,11 @@ private fun DocumentPane(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             item {
-                DocumentHeader(document = document, onShowRaw = onShowRaw)
+                DocumentHeader(
+                    document = document,
+                    onShowRaw = onShowRaw,
+                    onStartPractice = onStartPractice,
+                )
             }
 
             item {
@@ -573,6 +747,7 @@ private fun DocumentPane(
 private fun DocumentHeader(
     document: QuestionDocument,
     onShowRaw: () -> Unit,
+    onStartPractice: () -> Unit,
 ) {
     Surface(
         shape = RoundedCornerShape(24.dp),
@@ -593,8 +768,16 @@ private fun DocumentHeader(
                         fontWeight = FontWeight.Bold,
                     )
                 }
-                TextButton(onClick = onShowRaw) {
-                    Text("View YAML")
+                Column(horizontalAlignment = Alignment.End) {
+                    Button(
+                        onClick = onStartPractice,
+                        enabled = document.questions.isNotEmpty(),
+                    ) {
+                        Text("Practice")
+                    }
+                    TextButton(onClick = onShowRaw) {
+                        Text("View YAML")
+                    }
                 }
             }
 
@@ -634,6 +817,206 @@ private fun DocumentHeader(
             )
         }
     }
+}
+
+@Composable
+private fun PracticePane(
+    modifier: Modifier,
+    document: QuestionDocument,
+    session: PracticeSession,
+    responses: Map<String, String>,
+    onResponseChange: (questionId: String, response: String) -> Unit,
+    onExit: () -> Unit,
+    onSave: () -> Unit,
+    onPreview: () -> Unit,
+    notice: String?,
+    canSaveFiles: Boolean,
+) {
+    val hasResponses = document.questions.any { responses[it.id].orEmpty().isNotBlank() }
+
+    Box(
+        modifier = modifier.background(MaterialTheme.colorScheme.background),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        LazyColumn(
+            modifier = Modifier.widthIn(max = 1000.dp).fillMaxWidth().fillMaxHeight(),
+            contentPadding = PaddingValues(horizontal = 28.dp, vertical = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(22.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    text = "Practice mode",
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = document.title,
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                            TextButton(onClick = onExit) {
+                                Text("Exit")
+                            }
+                        }
+
+                        Spacer(Modifier.height(12.dp))
+                        val timeText = if (session.timeLimitSeconds == null) {
+                            "No time limit"
+                        } else {
+                            "Time left: ${PracticeTime.format(session.remainingSeconds ?: 0L)}"
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            StatPill(
+                                text = timeText,
+                                container = MaterialTheme.colorScheme.tertiaryContainer,
+                                content = MaterialTheme.colorScheme.onTertiaryContainer,
+                            )
+                            StatPill("${document.questionCount} questions")
+                            StatPill("${document.totalMarks} marks")
+                        }
+
+                        if (session.expired) {
+                            Spacer(Modifier.height(12.dp))
+                            Text(
+                                text = "Time is up. Responses are read-only; save or preview what you wrote.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+
+                        Spacer(Modifier.height(16.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = onSave, enabled = hasResponses) {
+                                Text("Save YAML")
+                            }
+                            TextButton(onClick = onPreview, enabled = hasResponses) {
+                                Text("Preview YAML")
+                            }
+                        }
+
+                        if (!canSaveFiles) {
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = "This platform cannot write files directly. Preview the YAML and copy it instead.",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+
+                        notice?.let { message ->
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = message,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+                }
+            }
+
+            items(document.questions, key = { it.id }) { question ->
+                PracticeQuestionCard(
+                    question = question,
+                    response = responses[question.id].orEmpty(),
+                    locked = session.expired,
+                    onResponseChange = { value -> onResponseChange(question.id, value) },
+                )
+            }
+
+            item {
+                Spacer(Modifier.height(12.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun PracticeQuestionCard(
+    question: Question,
+    response: String,
+    locked: Boolean,
+    onResponseChange: (String) -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        tonalElevation = 1.dp,
+    ) {
+        Column(Modifier.fillMaxWidth().padding(20.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                ) {
+                    Text(
+                        text = question.displayId,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+
+                if (question.totalMarks > 0) {
+                    Spacer(Modifier.width(10.dp))
+                    StatPill("${question.totalMarks} marks")
+                }
+
+                Spacer(Modifier.weight(1f))
+                if (locked) {
+                    StatPill("Locked")
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+            MarkdownText(
+                text = question.prompt,
+                style = MaterialTheme.typography.bodyLarge,
+            )
+
+            if (question.parts.isNotEmpty()) {
+                Spacer(Modifier.height(16.dp))
+                question.parts.forEachIndexed { index, part ->
+                    PartRow(index = index, part = part)
+                    if (index != question.parts.lastIndex) {
+                        Spacer(Modifier.height(12.dp))
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+            OutlinedTextField(
+                value = response,
+                onValueChange = onResponseChange,
+                enabled = !locked,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp),
+                label = { Text("Response for ${question.displayId}") },
+                placeholder = { Text("Write your answer here. Blank lines are preserved in the saved YAML.") },
+                shape = RoundedCornerShape(14.dp),
+            )
+        }
+    }
+}
+
+private fun responseFileName(document: QuestionDocument): String {
+    val rawBase = document.sourceName
+        .substringAfterLast('/')
+        .substringBeforeLast('.')
+        .ifBlank { document.title }
+    val base = rawBase
+        .replace(Regex("[^A-Za-z0-9._-]"), "-")
+        .trim('-')
+        .ifBlank { "responses" }
+    return "$base-response.yaml"
 }
 
 @Composable
@@ -855,16 +1238,17 @@ private fun ImportDialog(
 
 @Composable
 private fun RawYamlDialog(
-    document: QuestionDocument,
+    title: String,
+    yaml: String,
     onDismiss: () -> Unit,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Raw YAML · ${document.title}") },
+        title = { Text(title) },
         text = {
             SelectionContainer {
                 Text(
-                    text = document.rawYaml,
+                    text = yaml,
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(max = 420.dp)

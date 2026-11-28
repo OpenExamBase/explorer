@@ -51,6 +51,8 @@ object QuestionDocumentParser {
 
         return QuestionDocument(
             id = buildDocumentId(sourceName),
+            identifier = root.string("identifier")?.trim()?.takeIf { it.isNotEmpty() },
+            type = root.string("type")?.trim()?.takeIf { it.isNotEmpty() },
             sourceName = sourceName,
             metadata = metadata,
             questions = questions,

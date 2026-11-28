@@ -10,6 +10,9 @@ class QuestionDocumentParserTest {
     @Test
     fun parsesTimeLimitAndQuestionParts() {
         val yaml = """
+            identifier: dcc241f6-1f4c-4109-9e7f-fd94f7531ce7
+            type: exam_paper
+
             metadata:
               title: Final Examination
               topic: CMED2006 Health Psychology
@@ -32,6 +35,9 @@ class QuestionDocumentParserTest {
         val document = QuestionDocumentParser.parse(yaml, "papers/final.yaml")
 
         assertEquals("90m", document.metadata.timeLimit)
+        assertEquals("dcc241f6-1f4c-4109-9e7f-fd94f7531ce7", document.identifier)
+        assertEquals("exam_paper", document.type)
+        assertEquals("exam_paper_response", document.responseType)
         assertEquals("Final Examination", document.title)
         assertEquals(1, document.questionCount)
         assertEquals(5, document.totalMarks)
