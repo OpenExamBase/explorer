@@ -105,6 +105,39 @@ class QuestionDocumentParserTest {
     }
 
     @Test
+    fun parsesMultipleChoiceOptions() {
+        val yaml = """
+            identifier: 61470e76-744c-41d8-87f7-b5fda81c65c9
+            type: quiz
+
+            metadata:
+              title: Online Quiz 3
+              topic: NURS2603 Life Sciences I
+              time_limit: 30m
+
+            questions:
+              - id: q1
+                prompt: Which transporter moves fructose in the intestine?
+                options:
+                  a: GLUT4.
+                  b: GLUT3.
+                  c: GLUT1.
+                  d: GLUT5.
+                marks: 1
+        """.trimIndent()
+
+        val document = QuestionDocumentParser.parse(yaml, "quizzes/quiz3.yaml")
+        val question = document.questions.single()
+
+        assertEquals("quiz", document.type)
+        assertEquals("quiz_response", document.responseType)
+        assertTrue(question.isMultipleChoice)
+        assertEquals(listOf("a", "b", "c", "d"), question.options.keys.toList())
+        assertEquals("GLUT5.", question.options["d"])
+        assertTrue(question.matches("GLUT5"))
+    }
+
+    @Test
     fun rejectsDuplicateQuestionIds() {
         val yaml = """
             metadata:

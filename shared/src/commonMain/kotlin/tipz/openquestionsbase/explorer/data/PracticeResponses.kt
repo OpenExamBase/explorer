@@ -82,16 +82,20 @@ object ResponseYamlWriter {
                 ?.takeIf { it.isNotBlank() }
                 ?: return@forEach
             appendLine("  - id: ${yamlScalar(question.id)}")
-            appendLine("    response: |")
-            response
-                .lineSequence()
-                .forEach { line ->
-                    if (line.isEmpty()) {
-                        appendLine()
-                    } else {
-                        appendLine("      $line")
+            if (question.isMultipleChoice) {
+                appendLine("    choice: ${yamlScalar(response.trim())}")
+            } else {
+                appendLine("    response: |")
+                response
+                    .lineSequence()
+                    .forEach { line ->
+                        if (line.isEmpty()) {
+                            appendLine()
+                        } else {
+                            appendLine("      $line")
+                        }
                     }
-                }
+            }
         }
     }
 

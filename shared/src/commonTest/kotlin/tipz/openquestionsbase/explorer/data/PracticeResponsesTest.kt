@@ -76,6 +76,48 @@ class PracticeResponsesTest {
     }
 
     @Test
+    fun writesMultipleChoiceResponseYaml() {
+        val document = QuestionDocumentParser.parse(
+            """
+                identifier: 61470e76-744c-41d8-87f7-b5fda81c65c9
+                type: quiz
+
+                metadata:
+                  title: Online Quiz 3
+
+                questions:
+                  - id: q1
+                    prompt: Which transporter moves fructose in the intestine?
+                    options:
+                      a: GLUT4.
+                      b: GLUT3.
+                      c: GLUT1.
+                      d: GLUT5.
+                    marks: 1
+            """.trimIndent(),
+            "quizzes/quiz3.yaml",
+        )
+
+        val yaml = ResponseYamlWriter.write(
+            document = document,
+            responses = mapOf("q1" to "d"),
+            identifier = "11111111-2222-4333-8444-555555555555",
+        )
+
+        assertEquals(
+            """
+                identifier: 11111111-2222-4333-8444-555555555555
+                type: quiz_response
+
+                questions:
+                  - id: q1
+                    choice: d
+            """.trimIndent() + "\n",
+            yaml.replace("\r\n", "\n"),
+        )
+    }
+
+    @Test
     fun generatesVersionFourUuids() {
         val uuid = ResponseYamlWriter.randomUuid()
 

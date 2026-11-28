@@ -12,6 +12,7 @@ import tipz.openquestionsbase.explorer.yaml.int
 import tipz.openquestionsbase.explorer.yaml.map
 import tipz.openquestionsbase.explorer.yaml.sequence
 import tipz.openquestionsbase.explorer.yaml.string
+import tipz.openquestionsbase.explorer.yaml.stringMap
 
 /**
  * Maps the generic YAML tree onto the question-bank model.
@@ -71,12 +72,16 @@ object QuestionDocumentParser {
         val parts = map.sequence("parts").mapIndexed { partIndex, part ->
             parsePart(part, id, partIndex)
         }
+        val options = map.stringMap("options")
+            .mapValues { (_, text) -> normalizePrompt(text) }
+            .filterValues { it.isNotBlank() }
 
         return Question(
             id = id,
             prompt = prompt,
             marks = map.int("marks"),
             parts = parts,
+            options = options,
         )
     }
 

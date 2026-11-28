@@ -63,9 +63,13 @@ data class Question(
     val prompt: String,
     val marks: Int? = null,
     val parts: List<QuestionPart> = emptyList(),
+    val options: Map<String, String> = emptyMap(),
 ) {
     val displayId: String
         get() = id.replaceFirstChar { it.uppercase() }
+
+    val isMultipleChoice: Boolean
+        get() = options.isNotEmpty()
 
     val totalMarks: Int
         get() = if (parts.isEmpty()) marks ?: 0 else parts.sumOf { it.marks ?: 0 }
@@ -75,7 +79,11 @@ data class Question(
         if (needle.isEmpty()) return true
         return id.contains(needle, ignoreCase = true) ||
             prompt.contains(needle, ignoreCase = true) ||
-            parts.any { it.prompt.contains(needle, ignoreCase = true) }
+            parts.any { it.prompt.contains(needle, ignoreCase = true) } ||
+            options.any { (key, text) ->
+                key.contains(needle, ignoreCase = true) ||
+                    text.contains(needle, ignoreCase = true)
+            }
     }
 }
 

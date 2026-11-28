@@ -32,4 +32,19 @@ fun Map<String, YamlValue>.int(key: String): Int? = this[key]?.asInt()
 
 fun Map<String, YamlValue>.map(key: String): Map<String, YamlValue> = this[key]?.asMapping().orEmpty()
 
+fun Map<String, YamlValue>.stringMap(key: String): Map<String, String> =
+    this[key]
+        ?.asMapping()
+        .orEmpty()
+        .mapNotNull { (entryKey, value) ->
+            val trimmedKey = entryKey.trim()
+            val trimmedValue = value.asString()?.trim()
+            if (trimmedKey.isEmpty() || trimmedValue.isNullOrEmpty()) {
+                null
+            } else {
+                trimmedKey to trimmedValue
+            }
+        }
+        .toMap()
+
 fun Map<String, YamlValue>.sequence(key: String): List<YamlValue> = this[key]?.asSequence().orEmpty()

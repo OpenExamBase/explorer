@@ -39,6 +39,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -1041,15 +1042,42 @@ private fun PracticeQuestionCard(
             }
 
             Spacer(Modifier.height(16.dp))
-            OutlinedTextField(
-                value = response,
-                onValueChange = onResponseChange,
-                enabled = !locked,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp),
-                label = { Text("Response for ${question.displayId}") },
-                placeholder = { Text("Write your answer here. Blank lines are preserved in the saved YAML.") },
-                shape = RoundedCornerShape(14.dp),
-            )
+            if (question.isMultipleChoice) {
+                Text(
+                    text = "Choose one answer",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                question.options.forEach { (key, text) ->
+                    ChoiceOptionRow(
+                        label = key,
+                        text = text,
+                        selected = response == key,
+                        enabled = !locked,
+                        onClick = { onResponseChange(key) },
+                    )
+                    if (key != question.options.keys.last()) {
+                        Spacer(Modifier.height(6.dp))
+                    }
+                }
+                if (response.isNotBlank() && !locked) {
+                    Spacer(Modifier.height(4.dp))
+                    TextButton(onClick = { onResponseChange("") }) {
+                        Text("Clear selection")
+                    }
+                }
+            } else {
+                OutlinedTextField(
+                    value = response,
+                    onValueChange = onResponseChange,
+                    enabled = !locked,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp),
+                    label = { Text("Response for ${question.displayId}") },
+                    placeholder = { Text("Write your answer here. Blank lines are preserved in the saved YAML.") },
+                    shape = RoundedCornerShape(14.dp),
+                )
+            }
         }
     }
 }
@@ -1101,6 +1129,11 @@ private fun QuestionCard(question: Question) {
                     StatPill("${question.parts.size} parts")
                 }
 
+                if (question.isMultipleChoice) {
+                    Spacer(Modifier.width(6.dp))
+                    StatPill("MCQ")
+                }
+
                 Spacer(Modifier.weight(1f))
                 Text(
                     text = question.id,
@@ -1114,6 +1147,29 @@ private fun QuestionCard(question: Question) {
                 text = question.prompt,
                 style = MaterialTheme.typography.bodyLarge,
             )
+
+            if (question.isMultipleChoice) {
+                Spacer(Modifier.height(12.dp))
+                question.options.forEach { (key, text) ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Text(
+                            text = key,
+                            modifier = Modifier.width(20.dp),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Text(
+                            text = text,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
 
             if (question.parts.isNotEmpty()) {
                 Spacer(Modifier.height(16.dp))
@@ -1191,6 +1247,48 @@ private fun EmptyState(
                     Text("Paste YAML")
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ChoiceOptionRow(
+    label: String,
+    text: String,
+    selected: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = if (selected) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+        },
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+        ),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RadioButton(
+                selected = selected,
+                onClick = onClick,
+                enabled = enabled,
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = "$label. $text",
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f),
+            )
         }
     }
 }
