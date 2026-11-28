@@ -1,0 +1,201 @@
+name: Build platforms
+
+on:
+  workflow_call:
+    inputs:
+      android:
+        description: Build the Android APK
+        type: boolean
+        default: false
+      desktop_linux:
+        description: Build the Linux desktop artifact
+        type: boolean
+        default: false
+      desktop_macos:
+        description: Build the macOS desktop artifact
+        type: boolean
+        default: false
+      desktop_windows:
+        description: Build the Windows desktop artifact
+        type: boolean
+        default: false
+      web_js:
+        description: Build the JavaScript web distribution
+        type: boolean
+        default: false
+      web_wasm:
+        description: Build the WebAssembly web distribution
+        type: boolean
+        default: false
+      ios:
+        description: Build the shared iOS frameworks
+        type: boolean
+        default: false
+      upload_artifacts:
+        description: Upload build artifacts to the workflow run
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Common JVM tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: gradle/actions/wrapper-validation@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      - name: Run JVM tests
+        shell: bash
+        run: ./gradlew :shared:jvmTest --no-daemon --stacktrace
+
+  select:
+    name: Select platforms
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.resolve.outputs.matrix }}
+    steps:
+      - name: Resolve selected platforms
+        id: resolve
+        shell: bash
+        env:
+          ANDROID: ${{ inputs.android }}
+          DESKTOP_LINUX: ${{ inputs.desktop_linux }}
+          DESKTOP_MACOS: ${{ inputs.desktop_macos }}
+          DESKTOP_WINDOWS: ${{ inputs.desktop_windows }}
+          WEB_JS: ${{ inputs.web_js }}
+          WEB_WASM: ${{ inputs.web_wasm }}
+          IOS: ${{ inputs.ios }}
+        run: |
+          matrix=$(jq -nc \
+            --argjson android "$ANDROID" \
+            --argjson desktop_linux "$DESKTOP_LINUX" \
+            --argjson desktop_macos "$DESKTOP_MACOS" \
+            --argjson desktop_windows "$DESKTOP_WINDOWS" \
+            --argjson web_js "$WEB_JS" \
+            --argjson web_wasm "$WEB_WASM" \
+            --argjson ios "$IOS" \
+            '[
+              {
+                platform: "android",
+                os: "ubuntu-latest",
+                tasks: ":androidApp:assembleDebug",
+                artifact_path: "androidApp/build/outputs/apk/debug/*.apk"
+              },
+              {
+                platform: "desktop-linux",
+                os: "ubuntu-latest",
+                tasks: ":desktopApp:packageUberJarForCurrentOS",
+                artifact_path: "desktopApp/build/compose/jars/*.jar"
+              },
+              {
+                platform: "desktop-macos",
+                os: "macos-latest",
+                tasks: ":desktopApp:packageUberJarForCurrentOS",
+                artifact_path: "desktopApp/build/compose/jars/*.jar"
+              },
+              {
+                platform: "desktop-windows",
+                os: "windows-latest",
+                tasks: ":desktopApp:packageUberJarForCurrentOS",
+                artifact_path: "desktopApp/build/compose/jars/*.jar"
+              },
+              {
+                platform: "web-js",
+                os: "ubuntu-latest",
+                tasks: ":webApp:jsBrowserDistribution",
+                artifact_path: "webApp/build/dist/js/productionExecutable/**"
+              },
+              {
+                platform: "web-wasm",
+                os: "ubuntu-latest",
+                tasks: ":webApp:wasmJsBrowserDistribution",
+                artifact_path: "webApp/build/dist/wasmJs/productionExecutable/**"
+              },
+              {
+                platform: "ios",
+                os: "macos-latest",
+                tasks: ":shared:linkReleaseFrameworkIosArm64 :shared:linkReleaseFrameworkIosSimulatorArm64",
+                artifact_path: "shared/build/*.framework.zip"
+              }
+            ] | map(select(
+              (.platform == "android" and $android) or
+              (.platform == "desktop-linux" and $desktop_linux) or
+              (.platform == "desktop-macos" and $desktop_macos) or
+              (.platform == "desktop-windows" and $desktop_windows) or
+              (.platform == "web-js" and $web_js) or
+              (.platform == "web-wasm" and $web_wasm) or
+              (.platform == "ios" and $ios)
+            ))')
+
+          if [ "$matrix" = "[]" ]; then
+            echo "::error::No platforms were selected for this build."
+            exit 1
+          fi
+
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "Selected platforms: $(echo "$matrix" | jq -r '.[].platform' | paste -sd, -)"
+
+  build:
+    name: Build ${{ matrix.platform }}
+    needs: select
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.select.outputs.matrix) }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: gradle/actions/wrapper-validation@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      - name: Set up Android SDK
+        if: matrix.platform == 'android'
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK components
+        if: matrix.platform == 'android'
+        shell: bash
+        run: |
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager "platforms;android-37" "build-tools;37.0.0"
+
+      - name: Build
+        shell: bash
+        run: ./gradlew ${{ matrix.tasks }} --no-daemon --stacktrace
+
+      - name: Package iOS frameworks
+        if: matrix.platform == 'ios'
+        shell: bash
+        run: |
+          ditto -c -k --sequesterRsrc --keepParent \
+            shared/build/bin/iosArm64/releaseFramework/Shared.framework \
+            shared/build/Shared-iosArm64.framework.zip
+          ditto -c -k --sequesterRsrc --keepParent \
+            shared/build/bin/iosSimulatorArm64/releaseFramework/Shared.framework \
+            shared/build/Shared-iosSimulatorArm64.framework.zip
+
+      - name: Upload artifact
+        if: inputs.upload_artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-${{ matrix.platform }}
+          path: ${{ matrix.artifact_path }}
+          if-no-files-found: error
+          retention-days: 7

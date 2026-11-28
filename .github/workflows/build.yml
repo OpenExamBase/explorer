@@ -1,0 +1,84 @@
+name: Build and release
+
+on:
+  workflow_dispatch:
+    inputs:
+      android:
+        description: Build Android APK
+        type: boolean
+        default: true
+      desktop_linux:
+        description: Build Linux desktop artifact
+        type: boolean
+        default: true
+      desktop_macos:
+        description: Build macOS desktop artifact
+        type: boolean
+        default: false
+      desktop_windows:
+        description: Build Windows desktop artifact
+        type: boolean
+        default: false
+      web_js:
+        description: Build JavaScript web distribution
+        type: boolean
+        default: true
+      web_wasm:
+        description: Build WebAssembly web distribution
+        type: boolean
+        default: true
+      ios:
+        description: Build shared iOS frameworks (requires macOS)
+        type: boolean
+        default: false
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build selected platforms
+    uses: ./.github/workflows/build-platforms.yml
+    with:
+      android: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.android }}
+      desktop_linux: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.desktop_linux }}
+      desktop_macos: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.desktop_macos }}
+      desktop_windows: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.desktop_windows }}
+      web_js: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.web_js }}
+      web_wasm: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.web_wasm }}
+      ios: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.ios }}
+      upload_artifacts: true
+
+  release:
+    name: Publish GitHub release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v') && needs.build.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: build-*
+          path: artifacts
+          merge-multiple: false
+
+      - name: List release files
+        shell: bash
+        run: find artifacts -type f -printf '%P\n' | sort
+
+      - name: Create release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: OpenQuestionsExplorer ${{ github.ref_name }}
+          body: Cross-platform build artifacts for ${{ github.ref_name }}.
+          generate_release_notes: true
+          make_latest: true
+          files: |
+            artifacts/**/*
+          fail_on_unmatched_files: true

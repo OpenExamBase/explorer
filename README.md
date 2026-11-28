@@ -25,6 +25,12 @@ Use the run configurations provided by the run widget in your IDE's toolbar. You
   - JS target (slower, supports older browsers): `./gradlew :webApp:jsBrowserDevelopmentRun`
 - iOS app: open the [/iosApp](./iosApp) directory in Xcode and run it from there.
 
+### CI builds and releases
+
+Run the **Build and release** workflow manually from GitHub Actions to choose which platforms to build. Every run uploads its build artifacts to the workflow run.
+
+Pushing a tag matching `v*` builds every platform and publishes a GitHub Release containing all build artifacts.
+
 ---
 
 Learn more about [Kotlin Multiplatform](https://www.jetbrains.com/help/kotlin-multiplatform-dev/get-started.html),
