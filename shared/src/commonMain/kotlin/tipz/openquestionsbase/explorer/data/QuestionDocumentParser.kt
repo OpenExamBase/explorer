@@ -1,0 +1,103 @@
+package tipz.openquestionsbase.explorer.data
+
+import tipz.openquestionsbase.explorer.model.DocumentMetadata
+import tipz.openquestionsbase.explorer.model.Question
+import tipz.openquestionsbase.explorer.model.QuestionDocument
+import tipz.openquestionsbase.explorer.model.QuestionPart
+import tipz.openquestionsbase.explorer.yaml.YamlParseException
+import tipz.openquestionsbase.explorer.yaml.YamlParser
+import tipz.openquestionsbase.explorer.yaml.YamlValue
+import tipz.openquestionsbase.explorer.yaml.asMapping
+import tipz.openquestionsbase.explorer.yaml.int
+import tipz.openquestionsbase.explorer.yaml.map
+import tipz.openquestionsbase.explorer.yaml.sequence
+import tipz.openquestionsbase.explorer.yaml.string
+
+/**
+ * Maps the generic YAML tree onto the question-bank model.
+ */
+object QuestionDocumentParser {
+
+    fun parse(yaml: String, sourceName: String): QuestionDocument {
+        val root = YamlParser(yaml).parse().asMapping()
+        if (root.isEmpty()) {
+            throw YamlParseException("The document is empty or is not a YAML mapping")
+        }
+
+        val metadataMap = root.map("metadata")
+        val metadata = DocumentMetadata(
+            title = metadataMap.string("title")?.trim()?.takeIf { it.isNotEmpty() },
+            topic = metadataMap.string("topic")?.trim()?.takeIf { it.isNotEmpty() },
+            publisher = metadataMap.string("publisher")?.trim()?.takeIf { it.isNotEmpty() },
+            date = metadataMap.string("date")?.trim()?.takeIf { it.isNotEmpty() },
+            timeLimit = metadataMap.string("time_limit")?.trim()?.takeIf { it.isNotEmpty() },
+        )
+
+        val questionNodes = root.sequence("questions")
+        if (questionNodes.isEmpty()) {
+            throw YamlParseException("No 'questions' list was found in this document")
+        }
+
+        val questions = questionNodes.mapIndexed { index, node -> parseQuestion(node, index) }
+
+        val duplicateId = questions
+            .groupBy { it.id }
+            .entries
+            .firstOrNull { it.value.size > 1 }
+            ?.key
+        if (duplicateId != null) {
+            throw YamlParseException("Duplicate question id '$duplicateId'")
+        }
+
+        return QuestionDocument(
+            id = buildDocumentId(sourceName),
+            sourceName = sourceName,
+            metadata = metadata,
+            questions = questions,
+            rawYaml = yaml,
+        )
+    }
+
+    private fun parseQuestion(node: YamlValue, index: Int): Question {
+        val map = node.asMapping()
+        val id = map.string("id")?.trim()?.takeIf { it.isNotEmpty() } ?: "q${index + 1}"
+        val prompt = map.string("prompt")?.trim().orEmpty()
+        if (prompt.isBlank()) {
+            throw YamlParseException("Question '$id' has no prompt")
+        }
+
+        val parts = map.sequence("parts").mapIndexed { partIndex, part ->
+            parsePart(part, id, partIndex)
+        }
+
+        return Question(
+            id = id,
+            prompt = prompt,
+            marks = map.int("marks"),
+            parts = parts,
+        )
+    }
+
+    private fun parsePart(node: YamlValue, questionId: String, index: Int): QuestionPart {
+        val map = node.asMapping()
+        val prompt = map.string("prompt")?.trim().orEmpty()
+        if (prompt.isBlank()) {
+            throw YamlParseException("Part ${index + 1} of question '$questionId' has no prompt")
+        }
+
+        return QuestionPart(
+            prompt = prompt,
+            marks = map.int("marks"),
+        )
+    }
+
+    private fun buildDocumentId(sourceName: String): String {
+        val withoutExtension = sourceName.substringBeforeLast('.')
+        val slug = withoutExtension
+            .replace('/', '-')
+            .replace('\\', '-')
+            .replace(' ', '-')
+            .trim('-')
+        return slug.ifBlank { "document" }
+    }
+}

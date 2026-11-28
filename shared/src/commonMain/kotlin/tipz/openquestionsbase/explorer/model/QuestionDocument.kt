@@ -1,0 +1,80 @@
+package tipz.openquestionsbase.explorer.model
+
+/**
+ * One parsed YAML question paper.
+ */
+data class QuestionDocument(
+    val id: String,
+    val sourceName: String,
+    val metadata: DocumentMetadata,
+    val questions: List<Question>,
+    val rawYaml: String,
+    /** Topic labels derived from the `sources` tree in the database config. */
+    val configTopics: List<String> = emptyList(),
+) {
+    val title: String
+        get() = metadata.title?.takeIf { it.isNotBlank() } ?: sourceName.substringAfterLast('/')
+
+    val displayTopic: String?
+        get() = configTopics
+            .joinToString(" · ")
+            .takeIf { it.isNotBlank() }
+            ?: metadata.topic
+
+    val questionCount: Int
+        get() = questions.size
+
+    val totalMarks: Int
+        get() = questions.sumOf { it.totalMarks }
+
+    fun matches(query: String): Boolean {
+        val needle = query.trim()
+        if (needle.isEmpty()) return true
+
+        val metadataMatches = listOfNotNull(
+            metadata.title,
+            metadata.topic,
+            metadata.publisher,
+            metadata.date,
+            metadata.timeLimit,
+            sourceName,
+        ).any { it.contains(needle, ignoreCase = true) } ||
+            configTopics.any { it.contains(needle, ignoreCase = true) }
+
+        return metadataMatches || questions.any { it.matches(needle) }
+    }
+}
+
+data class DocumentMetadata(
+    val title: String? = null,
+    val topic: String? = null,
+    val publisher: String? = null,
+    val date: String? = null,
+    val timeLimit: String? = null,
+)
+
+data class Question(
+    val id: String,
+    val prompt: String,
+    val marks: Int? = null,
+    val parts: List<QuestionPart> = emptyList(),
+) {
+    val displayId: String
+        get() = id.replaceFirstChar { it.uppercase() }
+
+    val totalMarks: Int
+        get() = if (parts.isEmpty()) marks ?: 0 else parts.sumOf { it.marks ?: 0 }
+
+    fun matches(query: String): Boolean {
+        val needle = query.trim()
+        if (needle.isEmpty()) return true
+        return id.contains(needle, ignoreCase = true) ||
+            prompt.contains(needle, ignoreCase = true) ||
+            parts.any { it.prompt.contains(needle, ignoreCase = true) }
+    }
+}
+
+data class QuestionPart(
+    val prompt: String,
+    val marks: Int? = null,
+)

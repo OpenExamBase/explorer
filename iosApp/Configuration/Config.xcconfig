@@ -1,0 +1,7 @@
+TEAM_ID=
+
+PRODUCT_NAME=OpenQuestionsExplorer
+PRODUCT_BUNDLE_IDENTIFIER=tipz.openquestionsbase.explorer.OpenQuestionsExplorer$(TEAM_ID)
+
+CURRENT_PROJECT_VERSION=1
+MARKETING_VERSION=1.0
