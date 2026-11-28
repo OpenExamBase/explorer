@@ -167,14 +167,15 @@ jobs:
 
       - name: Set up Android SDK
         if: matrix.platform == 'android'
-        uses: android-actions/setup-android@v3
+        # v3 installs the removed legacy `tools` package, which now fails.
+        uses: android-actions/setup-android@v4
 
       - name: Install Android SDK components
         if: matrix.platform == 'android'
         shell: bash
         run: |
-          yes | sdkmanager --licenses > /dev/null 2>&1 || true
-          sdkmanager "platforms;android-37" "build-tools;37.0.0"
+          # API 37 platforms are published with extension-level package names.
+          sdkmanager "platforms;android-37.0" "build-tools;37.0.0"
 
       - name: Build
         shell: bash
