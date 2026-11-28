@@ -40,6 +40,65 @@ class QuestionDocumentParserTest {
     }
 
     @Test
+    fun foldsSourceWrappingButKeepsParagraphBreaks() {
+        val yaml = """
+            metadata:
+              title: Wrapped Paper
+
+            questions:
+              - id: q1
+                prompt: |
+                  This source line is wrapped
+                  across two lines for readability.
+
+                  **Bold text** also spans
+                  a source line break.
+                marks: 2
+        """.trimIndent()
+
+        val document = QuestionDocumentParser.parse(yaml, "papers/wrapped.yaml")
+
+        assertEquals(
+            "This source line is wrapped across two lines for readability.\n\n" +
+                "**Bold text** also spans a source line break.",
+            document.questions.single().prompt,
+        )
+    }
+
+    @Test
+    fun preservesIntentionalIndentationInsidePrompt() {
+        val yaml = """
+            metadata:
+              title: Indented Paper
+
+            questions:
+              - id: q1
+                prompt: |
+                  Intro line wrapped
+                  across two lines.
+
+                    Indented paragraph wrapped
+                    across two lines too.
+
+                    Second indented paragraph.
+
+                  Closing line wrapped
+                  across two lines.
+                marks: 2
+        """.trimIndent()
+
+        val document = QuestionDocumentParser.parse(yaml, "papers/indented.yaml")
+
+        assertEquals(
+            "Intro line wrapped across two lines.\n\n" +
+                "  Indented paragraph wrapped across two lines too.\n\n" +
+                "  Second indented paragraph.\n\n" +
+                "Closing line wrapped across two lines.",
+            document.questions.single().prompt,
+        )
+    }
+
+    @Test
     fun rejectsDuplicateQuestionIds() {
         val yaml = """
             metadata:

@@ -61,7 +61,7 @@ object QuestionDocumentParser {
     private fun parseQuestion(node: YamlValue, index: Int): Question {
         val map = node.asMapping()
         val id = map.string("id")?.trim()?.takeIf { it.isNotEmpty() } ?: "q${index + 1}"
-        val prompt = map.string("prompt")?.trim().orEmpty()
+        val prompt = normalizePrompt(map.string("prompt").orEmpty())
         if (prompt.isBlank()) {
             throw YamlParseException("Question '$id' has no prompt")
         }
@@ -80,7 +80,7 @@ object QuestionDocumentParser {
 
     private fun parsePart(node: YamlValue, questionId: String, index: Int): QuestionPart {
         val map = node.asMapping()
-        val prompt = map.string("prompt")?.trim().orEmpty()
+        val prompt = normalizePrompt(map.string("prompt").orEmpty())
         if (prompt.isBlank()) {
             throw YamlParseException("Part ${index + 1} of question '$questionId' has no prompt")
         }
@@ -89,6 +89,43 @@ object QuestionDocumentParser {
             prompt = prompt,
             marks = map.int("marks"),
         )
+    }
+
+    /**
+     * YAML block scalars in the question bank are wrapped for source-file
+     * readability. Fold single line breaks into spaces so the app can flow the
+     * text naturally, but keep blank lines as paragraph breaks.
+     */
+    private fun normalizePrompt(text: String): String {
+        val paragraphs = mutableListOf<String>()
+        val current = StringBuilder()
+        var paragraphIndent = ""
+
+        fun flushParagraph() {
+            val paragraph = current.toString().trim()
+            if (paragraph.isNotEmpty()) {
+                paragraphs += paragraphIndent + paragraph
+            }
+            current.setLength(0)
+            paragraphIndent = ""
+        }
+
+        text.lineSequence().forEach { rawLine ->
+            if (rawLine.isBlank()) {
+                flushParagraph()
+            } else {
+                val line = rawLine.trim()
+                if (current.isEmpty()) {
+                    paragraphIndent = rawLine.takeWhile { it == ' ' }
+                    current.append(line)
+                } else {
+                    current.append(' ').append(line)
+                }
+            }
+        }
+        flushParagraph()
+
+        return paragraphs.joinToString("\n\n")
     }
 
     private fun buildDocumentId(sourceName: String): String {
