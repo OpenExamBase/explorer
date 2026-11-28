@@ -79,6 +79,7 @@ private data class PracticeSession(
     val timeLimitSeconds: Long?,
     val remainingSeconds: Long?,
     val expired: Boolean = false,
+    val finished: Boolean = false,
 )
 
 @Composable
@@ -179,6 +180,12 @@ fun ExplorerScreen(
         pendingResponseYaml = null
     }
 
+    fun finishPractice() {
+        val current = practice ?: return
+        practice = current.copy(finished = true)
+        practiceNotice = null
+    }
+
     fun buildResponseYaml(): Pair<QuestionDocument, String>? {
         val session = practice ?: return null
         val document = documents.firstOrNull { it.id == session.documentId } ?: return null
@@ -212,11 +219,15 @@ fun ExplorerScreen(
         val limitSeconds = session.timeLimitSeconds ?: return@LaunchedEffect
         var remaining = limitSeconds
 
-        while (remaining > 0 && practice?.sessionId == session.sessionId) {
+        while (
+            remaining > 0 &&
+            practice?.sessionId == session.sessionId &&
+            practice?.finished != true
+        ) {
             delay(1000)
             remaining--
             val current = practice
-            if (current?.sessionId != session.sessionId) break
+            if (current == null || current.sessionId != session.sessionId || current.finished) break
             practice = current.copy(
                 remainingSeconds = remaining,
                 expired = remaining == 0L,
@@ -294,6 +305,7 @@ fun ExplorerScreen(
                                 practiceResponses = practiceResponses + (id to value)
                             },
                             onExit = ::exitPractice,
+                            onFinish = ::finishPractice,
                             onSave = ::saveResponses,
                             onPreview = ::previewResponses,
                             notice = practiceNotice,
@@ -322,6 +334,7 @@ fun ExplorerScreen(
                         practiceResponses = practiceResponses + (id to value)
                     },
                     onExit = ::exitPractice,
+                    onFinish = ::finishPractice,
                     onSave = ::saveResponses,
                     onPreview = ::previewResponses,
                     notice = practiceNotice,
@@ -875,12 +888,15 @@ private fun PracticePane(
     responses: Map<String, String>,
     onResponseChange: (questionId: String, response: String) -> Unit,
     onExit: () -> Unit,
+    onFinish: () -> Unit,
     onSave: () -> Unit,
     onPreview: () -> Unit,
     notice: String?,
     canSaveFiles: Boolean,
 ) {
     val hasResponses = document.questions.any { responses[it.id].orEmpty().isNotBlank() }
+    val answersRevealed = session.expired || session.finished
+    val locked = answersRevealed
 
     Box(
         modifier = modifier.background(MaterialTheme.colorScheme.background),
@@ -917,10 +933,10 @@ private fun PracticePane(
                         }
 
                         Spacer(Modifier.height(12.dp))
-                        val timeText = if (session.timeLimitSeconds == null) {
-                            "No time limit"
-                        } else {
-                            "Time left: ${PracticeTime.format(session.remainingSeconds ?: 0L)}"
+                        val timeText = when {
+                            session.finished -> "Test finished"
+                            session.timeLimitSeconds == null -> "No time limit"
+                            else -> "Time left: ${PracticeTime.format(session.remainingSeconds ?: 0L)}"
                         }
                         StatPillRow {
                             StatPill(
@@ -932,10 +948,14 @@ private fun PracticePane(
                             StatPill("${document.totalMarks} marks")
                         }
 
-                        if (session.expired) {
+                        if (answersRevealed) {
                             Spacer(Modifier.height(12.dp))
                             Text(
-                                text = "Time is up. Responses are read-only; save or preview what you wrote.",
+                                text = if (session.finished) {
+                                    "Test finished. Responses are read-only and answers are shown."
+                                } else {
+                                    "Time is up. Responses are read-only and answers are shown."
+                                },
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.SemiBold,
                             )
@@ -948,6 +968,11 @@ private fun PracticePane(
                             }
                             TextButton(onClick = onPreview, enabled = hasResponses) {
                                 Text("Preview YAML")
+                            }
+                            if (!answersRevealed) {
+                                TextButton(onClick = onFinish) {
+                                    Text("Finish test")
+                                }
                             }
                         }
 
@@ -974,7 +999,8 @@ private fun PracticePane(
                 PracticeQuestionCard(
                     question = question,
                     response = responses[question.id].orEmpty(),
-                    locked = session.expired,
+                    locked = locked,
+                    revealAnswer = answersRevealed,
                     onResponseChange = { value -> onResponseChange(question.id, value) },
                 )
             }
@@ -991,6 +1017,7 @@ private fun PracticeQuestionCard(
     question: Question,
     response: String,
     locked: Boolean,
+    revealAnswer: Boolean,
     onResponseChange: (String) -> Unit,
 ) {
     Surface(
@@ -1049,13 +1076,20 @@ private fun PracticeQuestionCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(8.dp))
+                val correctAnswer = question.answer?.trim()
                 question.options.forEach { (key, text) ->
                     ChoiceOptionRow(
                         label = key,
                         text = text,
-                        selected = response == key,
+                        selected = response.equals(key, ignoreCase = true),
                         enabled = !locked,
                         onClick = { onResponseChange(key) },
+                        mark = when {
+                            !revealAnswer || correctAnswer == null -> null
+                            key.equals(correctAnswer, ignoreCase = true) -> true
+                            response.equals(key, ignoreCase = true) -> false
+                            else -> null
+                        },
                     )
                     if (key != question.options.keys.last()) {
                         Spacer(Modifier.height(6.dp))
@@ -1078,6 +1112,11 @@ private fun PracticeQuestionCard(
                     shape = RoundedCornerShape(14.dp),
                 )
             }
+
+            if (revealAnswer && question.answer != null) {
+                Spacer(Modifier.height(16.dp))
+                AnswerPanel(question = question)
+            }
         }
     }
 }
@@ -1096,6 +1135,8 @@ private fun responseFileName(document: QuestionDocument): String {
 
 @Composable
 private fun QuestionCard(question: Question) {
+    var showAnswer by remember { mutableStateOf(false) }
+
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surface,
@@ -1180,6 +1221,17 @@ private fun QuestionCard(question: Question) {
                     }
                 }
             }
+
+            if (question.answer != null) {
+                Spacer(Modifier.height(12.dp))
+                TextButton(onClick = { showAnswer = !showAnswer }) {
+                    Text(if (showAnswer) "Hide Answer" else "Show Answer")
+                }
+                if (showAnswer) {
+                    Spacer(Modifier.height(4.dp))
+                    AnswerPanel(question = question)
+                }
+            }
         }
     }
 }
@@ -1252,27 +1304,72 @@ private fun EmptyState(
 }
 
 @Composable
+private fun AnswerPanel(
+    question: Question,
+    modifier: Modifier = Modifier,
+) {
+    val answer = question.answer.orEmpty()
+    val answerText = if (question.isMultipleChoice) {
+        question.options.entries
+            .firstOrNull { (key, _) -> key.equals(answer, ignoreCase = true) }
+            ?.let { (key, text) -> "$key. $text" }
+            ?: answer
+    } else {
+        answer
+    }
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+    ) {
+        Column(Modifier.padding(14.dp)) {
+            Text(
+                text = "Answer",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Spacer(Modifier.height(4.dp))
+            MarkdownText(
+                text = answerText,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+    }
+}
+
+@Composable
 private fun ChoiceOptionRow(
     label: String,
     text: String,
     selected: Boolean,
     enabled: Boolean,
     onClick: () -> Unit,
+    mark: Boolean? = null,
 ) {
+    val container = when (mark) {
+        true -> MaterialTheme.colorScheme.primaryContainer
+        false -> MaterialTheme.colorScheme.errorContainer
+        null -> if (selected) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+        }
+    }
+    val borderColor = when (mark) {
+        true -> MaterialTheme.colorScheme.primary
+        false -> MaterialTheme.colorScheme.error
+        null -> if (selected) MaterialTheme.colorScheme.primary else Color.Transparent
+    }
+
     Surface(
         onClick = onClick,
         enabled = enabled,
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
-        color = if (selected) {
-            MaterialTheme.colorScheme.primaryContainer
-        } else {
-            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
-        },
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
-        ),
+        color = container,
+        border = BorderStroke(width = 1.dp, color = borderColor),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -1289,6 +1386,21 @@ private fun ChoiceOptionRow(
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.weight(1f),
             )
+            when (mark) {
+                true -> Text(
+                    text = "✓ Correct",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+
+                false -> Text(
+                    text = "✕ Incorrect",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+
+                null -> Unit
+            }
         }
     }
 }

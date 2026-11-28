@@ -123,6 +123,7 @@ class QuestionDocumentParserTest {
                   b: GLUT3.
                   c: GLUT1.
                   d: GLUT5.
+                answer: b
                 marks: 1
         """.trimIndent()
 
@@ -134,7 +135,28 @@ class QuestionDocumentParserTest {
         assertTrue(question.isMultipleChoice)
         assertEquals(listOf("a", "b", "c", "d"), question.options.keys.toList())
         assertEquals("GLUT5.", question.options["d"])
+        assertEquals("b", question.answer)
         assertTrue(question.matches("GLUT5"))
+    }
+
+    @Test
+    fun parsesShortAnswerAnswers() {
+        val yaml = """
+            questions:
+              - id: q1
+                prompt: Define classical conditioning.
+                answer: |
+                  A learning process where a neutral stimulus
+                  becomes associated with a response.
+                marks: 2
+        """.trimIndent()
+
+        val question = QuestionDocumentParser.parse(yaml, "papers/saq.yaml").questions.single()
+
+        assertEquals(
+            "A learning process where a neutral stimulus becomes associated with a response.",
+            question.answer,
+        )
     }
 
     @Test

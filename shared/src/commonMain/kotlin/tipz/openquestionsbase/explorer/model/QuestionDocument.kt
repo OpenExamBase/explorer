@@ -64,6 +64,7 @@ data class Question(
     val marks: Int? = null,
     val parts: List<QuestionPart> = emptyList(),
     val options: Map<String, String> = emptyMap(),
+    val answer: String? = null,
 ) {
     val displayId: String
         get() = id.replaceFirstChar { it.uppercase() }

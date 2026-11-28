@@ -93,6 +93,7 @@ class PracticeResponsesTest {
                       b: GLUT3.
                       c: GLUT1.
                       d: GLUT5.
+                    answer: d
                     marks: 1
             """.trimIndent(),
             "quizzes/quiz3.yaml",

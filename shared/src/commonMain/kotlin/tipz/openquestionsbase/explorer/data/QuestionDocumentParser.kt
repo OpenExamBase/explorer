@@ -75,6 +75,9 @@ object QuestionDocumentParser {
         val options = map.stringMap("options")
             .mapValues { (_, text) -> normalizePrompt(text) }
             .filterValues { it.isNotBlank() }
+        val answer = map.string("answer")
+            ?.let(::normalizePrompt)
+            ?.takeIf { it.isNotBlank() }
 
         return Question(
             id = id,
@@ -82,6 +85,7 @@ object QuestionDocumentParser {
             marks = map.int("marks"),
             parts = parts,
             options = options,
+            answer = answer,
         )
     }
 
