@@ -51,6 +51,33 @@ class QuestionDatabaseLoaderTest {
     }
 
     @Test
+    fun yamlTopicTakesPrecedenceOverConfiguredTopics() = runBlocking {
+        val source = FakeDatabaseSource(
+            files = mapOf(
+                "config.yaml" to """
+                    sources:
+                      nursing:
+                        topic: Nursing
+                """.trimIndent(),
+                "nursing/quiz.yaml" to """
+                    metadata:
+                      title: Online Quiz 3
+                      topic: NURS2603 Life Sciences I
+
+                    questions:
+                      - id: q1
+                        prompt: What is fructose's transporter?
+                        marks: 1
+                """.trimIndent(),
+            ),
+        )
+
+        val document = QuestionDatabaseLoader().load(source).database!!.documents.single()
+
+        assertEquals("NURS2603 Life Sciences I", document.displayTopic)
+    }
+
+    @Test
     fun reportsMissingConfig() = runBlocking {
         val result = QuestionDatabaseLoader().load(FakeDatabaseSource(emptyMap()))
 

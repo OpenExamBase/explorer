@@ -21,10 +21,10 @@ data class QuestionDocument(
         get() = "${type?.takeIf { it.isNotBlank() } ?: "question_paper"}_response"
 
     val displayTopic: String?
-        get() = configTopics
-            .joinToString(" · ")
-            .takeIf { it.isNotBlank() }
-            ?: metadata.topic
+        get() = metadata.topic?.takeIf { it.isNotBlank() }
+            ?: configTopics
+                .joinToString(" · ")
+                .takeIf { it.isNotBlank() }
 
     val questionCount: Int
         get() = questions.size

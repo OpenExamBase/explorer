@@ -39,6 +39,7 @@ class QuestionDocumentParserTest {
         assertEquals("exam_paper", document.type)
         assertEquals("exam_paper_response", document.responseType)
         assertEquals("Final Examination", document.title)
+        assertEquals("CMED2006 Health Psychology", document.displayTopic)
         assertEquals(1, document.questionCount)
         assertEquals(5, document.totalMarks)
         assertEquals(listOf("First part", "Second part"), document.questions.single().parts.map { it.prompt })
