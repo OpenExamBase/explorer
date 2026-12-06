@@ -3,6 +3,7 @@ package tipz.openquestionsbase.explorer.data
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class QuestionDocumentParserTest {
@@ -176,5 +177,61 @@ class QuestionDocumentParserTest {
         assertFailsWith<Exception> {
             QuestionDocumentParser.parse(yaml, "papers/broken.yaml")
         }
+    }
+
+    @Test
+    fun parsesDocumentLevelRandomizeOrderSetting() {
+        val yaml = """
+            identifier: test-id
+            type: quiz
+
+            metadata:
+              title: Test Quiz
+
+            settings:
+              randomize_order: true
+
+            questions:
+              - id: q1
+                prompt: First question
+              - id: q2
+                prompt: Second question
+        """.trimIndent()
+
+        val document = QuestionDocumentParser.parse(yaml, "quizzes/test.yaml")
+
+        assertTrue(document.randomizeOrder)
+    }
+
+    @Test
+    fun defaultsToFalseWhenRandomizeOrderNotSet() {
+        val yaml = """
+            metadata:
+              title: Test Quiz
+
+            questions:
+              - id: q1
+                prompt: First question
+        """.trimIndent()
+
+        val document = QuestionDocumentParser.parse(yaml, "quizzes/test.yaml")
+
+        assertFalse(document.randomizeOrder)
+    }
+
+    @Test
+    fun parsesExplicitFalseRandomizeOrder() {
+        val yaml = """
+            settings:
+              randomize_order: false
+
+            questions:
+              - id: q1
+                prompt: First question
+        """.trimIndent()
+
+        val document = QuestionDocumentParser.parse(yaml, "quizzes/test.yaml")
+
+        assertFalse(document.randomizeOrder)
     }
 }

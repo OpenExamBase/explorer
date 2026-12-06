@@ -61,9 +61,11 @@ class QuestionDatabaseLoader {
 
             try {
                 val yaml = source.readText(path)
-                documents += QuestionDocumentParser.parse(yaml, path).copy(
+                val parsed = QuestionDocumentParser.parse(yaml, path)
+                documents += parsed.copy(
                     configTopics = config.topicsFor(path),
-                    randomizeOrder = config.settings.randomizeOrder,
+                    // Document-level setting takes precedence, fallback to config-level
+                    randomizeOrder = if (parsed.randomizeOrder) true else config.settings.randomizeOrder,
                 )
             } catch (failure: Throwable) {
                 errors += "$path: ${failure.message ?: "could not be parsed"}"

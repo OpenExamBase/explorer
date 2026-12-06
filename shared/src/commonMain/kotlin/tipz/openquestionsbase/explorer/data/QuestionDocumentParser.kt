@@ -8,6 +8,7 @@ import tipz.openquestionsbase.explorer.yaml.YamlParseException
 import tipz.openquestionsbase.explorer.yaml.YamlParser
 import tipz.openquestionsbase.explorer.yaml.YamlValue
 import tipz.openquestionsbase.explorer.yaml.asMapping
+import tipz.openquestionsbase.explorer.yaml.boolean
 import tipz.openquestionsbase.explorer.yaml.int
 import tipz.openquestionsbase.explorer.yaml.map
 import tipz.openquestionsbase.explorer.yaml.sequence
@@ -34,6 +35,10 @@ object QuestionDocumentParser {
             timeLimit = metadataMap.string("time_limit")?.trim()?.takeIf { it.isNotEmpty() },
         )
 
+        // Parse document-level settings (e.g., randomize_order)
+        val settingsMap = root.map("settings")
+        val randomizeOrder = settingsMap.boolean("randomize_order") ?: false
+
         val questionNodes = root.sequence("questions")
         if (questionNodes.isEmpty()) {
             throw YamlParseException("No 'questions' list was found in this document")
@@ -58,6 +63,7 @@ object QuestionDocumentParser {
             metadata = metadata,
             questions = questions,
             rawYaml = yaml,
+            randomizeOrder = randomizeOrder,
         )
     }
 
