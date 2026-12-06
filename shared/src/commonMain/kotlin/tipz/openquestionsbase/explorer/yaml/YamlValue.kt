@@ -30,6 +30,8 @@ fun Map<String, YamlValue>.string(key: String): String? = this[key]?.asString()
 
 fun Map<String, YamlValue>.int(key: String): Int? = this[key]?.asInt()
 
+fun Map<String, YamlValue>.boolean(key: String): Boolean? = this[key]?.asString()?.toBooleanStrictOrNull()
+
 fun Map<String, YamlValue>.map(key: String): Map<String, YamlValue> = this[key]?.asMapping().orEmpty()
 
 fun Map<String, YamlValue>.stringMap(key: String): Map<String, String> =

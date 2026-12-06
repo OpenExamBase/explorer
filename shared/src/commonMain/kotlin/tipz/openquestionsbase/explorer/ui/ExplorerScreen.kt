@@ -898,6 +898,15 @@ private fun PracticePane(
     val answersRevealed = session.expired || session.finished
     val locked = answersRevealed
 
+    // Randomize question order once per session if the setting is enabled
+    val practiceQuestions = remember(session.sessionId) {
+        if (document.randomizeOrder) {
+            document.questions.shuffled()
+        } else {
+            document.questions
+        }
+    }
+
     Box(
         modifier = modifier.background(MaterialTheme.colorScheme.background),
         contentAlignment = Alignment.TopCenter,
@@ -995,7 +1004,7 @@ private fun PracticePane(
                 }
             }
 
-            items(document.questions, key = { it.id }) { question ->
+            items(practiceQuestions, key = { it.id }) { question ->
                 PracticeQuestionCard(
                     question = question,
                     response = responses[question.id].orEmpty(),

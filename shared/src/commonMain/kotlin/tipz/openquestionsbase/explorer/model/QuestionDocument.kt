@@ -13,6 +13,8 @@ data class QuestionDocument(
     val rawYaml: String,
     /** Topic labels derived from the `sources` tree in the database config. */
     val configTopics: List<String> = emptyList(),
+    /** Whether to randomize question order in practice mode. */
+    val randomizeOrder: Boolean = false,
 ) {
     val title: String
         get() = metadata.title?.takeIf { it.isNotBlank() } ?: sourceName.substringAfterLast('/')

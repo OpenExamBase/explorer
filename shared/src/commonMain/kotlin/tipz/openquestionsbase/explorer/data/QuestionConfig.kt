@@ -5,6 +5,7 @@ import tipz.openquestionsbase.explorer.yaml.YamlValue
 import tipz.openquestionsbase.explorer.yaml.asMapping
 import tipz.openquestionsbase.explorer.yaml.asSequence
 import tipz.openquestionsbase.explorer.yaml.asString
+import tipz.openquestionsbase.explorer.yaml.boolean
 import tipz.openquestionsbase.explorer.yaml.map
 import tipz.openquestionsbase.explorer.yaml.sequence
 import tipz.openquestionsbase.explorer.yaml.string
@@ -12,6 +13,7 @@ import tipz.openquestionsbase.explorer.yaml.string
 data class QuestionConfig(
     val databaseName: String?,
     val sources: Map<String, ConfigNode>,
+    val settings: Settings = Settings(),
 ) {
     /**
      * Walks the `sources` tree using the folders in [relativePath] and returns
@@ -43,15 +45,27 @@ data class ConfigNode(
     val subtopics: Map<String, ConfigNode> = emptyMap(),
 )
 
+data class Settings(
+    val randomizeOrder: Boolean = false,
+)
+
 object QuestionConfigParser {
 
     fun parse(yaml: String): QuestionConfig {
         val root = YamlParser(yaml).parse().asMapping()
         val databaseName = root.map("database").string("name")?.trim()?.takeIf { it.isNotEmpty() }
+        val settings = parseSettings(root.map("settings"))
         return QuestionConfig(
             databaseName = databaseName,
             sources = parseNodes(root.map("sources")),
+            settings = settings,
         )
+    }
+
+    private fun parseSettings(settingsMap: Map<String, YamlValue>): Settings {
+        if (settingsMap.isEmpty()) return Settings()
+        val randomizeOrder = settingsMap.boolean("randomize_order") ?: false
+        return Settings(randomizeOrder = randomizeOrder)
     }
 
     private fun parseNodes(nodes: Map<String, YamlValue>): Map<String, ConfigNode> =
