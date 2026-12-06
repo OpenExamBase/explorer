@@ -44,7 +44,18 @@ object QuestionDocumentParser {
             throw YamlParseException("No 'questions' list was found in this document")
         }
 
-        val questions = questionNodes.mapIndexed { index, node -> parseQuestion(node, index) }
+        // Collect explicitly defined ids first so auto-generated ids never
+        // collide with them (auto-generated ids cannot collide with each
+        // other because every index yields a distinct base).
+        val explicitIds = questionNodes
+            .mapIndexedNotNull { _, node ->
+                node.asMapping().string("id")?.trim()?.takeIf { it.isNotEmpty() }
+            }
+            .toSet()
+
+        val questions = questionNodes.mapIndexed { index, node ->
+            parseQuestion(node, index, explicitIds)
+        }
 
         val duplicateId = questions
             .groupBy { it.id }
@@ -67,9 +78,10 @@ object QuestionDocumentParser {
         )
     }
 
-    private fun parseQuestion(node: YamlValue, index: Int): Question {
+    private fun parseQuestion(node: YamlValue, index: Int, explicitIds: Set<String>): Question {
         val map = node.asMapping()
-        val id = map.string("id")?.trim()?.takeIf { it.isNotEmpty() } ?: "q${index + 1}"
+        val id = map.string("id")?.trim()?.takeIf { it.isNotEmpty() }
+            ?: generateQuestionId(index, explicitIds)
         val prompt = normalizePrompt(map.string("prompt").orEmpty())
         if (prompt.isBlank()) {
             throw YamlParseException("Question '$id' has no prompt")
@@ -93,6 +105,19 @@ object QuestionDocumentParser {
             options = options,
             answer = answer,
         )
+    }
+
+    /**
+     * Generates an id for a question that omitted one. Prefers `q<index+1>`
+     * and, when that clashes with an explicitly defined id, appends a numeric
+     * suffix until the id is unique.
+     */
+    private fun generateQuestionId(index: Int, explicitIds: Set<String>): String {
+        val base = "q${index + 1}"
+        if (base !in explicitIds) return base
+        var suffix = 2
+        while ("$base-$suffix" in explicitIds) suffix++
+        return "$base-$suffix"
     }
 
     private fun parsePart(node: YamlValue, questionId: String, index: Int): QuestionPart {
