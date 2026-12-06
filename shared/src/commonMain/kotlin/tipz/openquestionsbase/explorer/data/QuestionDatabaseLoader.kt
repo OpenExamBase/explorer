@@ -40,11 +40,17 @@ class QuestionDatabaseLoader {
             QuestionConfig(databaseName = null, sources = emptyMap())
         }
 
-        val files = runCatching { source.listYamlFiles() }.getOrElse { failure ->
+        val allFiles = runCatching { source.listYamlFiles() }.getOrElse { failure ->
             return DatabaseLoadResult(
                 database = null,
                 errors = errors + "Could not list YAML files: ${failure.message ?: "unknown error"}",
             )
+        }
+
+        // Only include files under the configured source paths
+        val sourcePaths = config.sourcePaths()
+        val files = allFiles.filter { file ->
+            sourcePaths.any { file.startsWith("$it/") }
         }
 
         val documents = mutableListOf<QuestionDocument>()

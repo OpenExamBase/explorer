@@ -75,4 +75,45 @@ class QuestionConfigParserTest {
 
         assertFalse(config.settings.randomizeOrder)
     }
+
+    @Test
+    fun collectsSourcePathsFromConfigTree() {
+        val yaml = """
+            database:
+              name: Test DB
+
+            sources:
+              health-psychology:
+                topic: Health Psychology
+                subtopics:
+                  hku:
+                    topic: HKU Courses
+              life-sciences:
+                topic: Life Sciences
+                subtopics:
+                  hku:
+                    topic: HKU Courses
+        """.trimIndent()
+
+        val config = QuestionConfigParser.parse(yaml)
+
+        assertEquals(
+            listOf("health-psychology", "health-psychology/hku", "life-sciences", "life-sciences/hku"),
+            config.sourcePaths(),
+        )
+    }
+
+    @Test
+    fun returnsEmptySourcePathsWhenSourcesEmpty() {
+        val yaml = """
+            database:
+              name: Test DB
+
+            sources: {}
+        """.trimIndent()
+
+        val config = QuestionConfigParser.parse(yaml)
+
+        assertEquals(emptyList(), config.sourcePaths())
+    }
 }

@@ -37,6 +37,36 @@ data class QuestionConfig(
 
         return topics
     }
+
+    /**
+     * Returns all folder paths that should be scanned for question papers,
+     * based on the `sources` tree in the config.
+     *
+     * For a config like:
+     * ```yaml
+     * sources:
+     *   health-psychology:
+     *     subtopics:
+     *       hku: {}
+     * ```
+     * This returns `["health-psychology", "health-psychology/hku"]`.
+     */
+    fun sourcePaths(): List<String> {
+        val paths = mutableListOf<String>()
+
+        fun collect(currentPath: String, nodes: Map<String, ConfigNode>) {
+            for ((key, node) in nodes) {
+                val path = if (currentPath.isEmpty()) key else "$currentPath/$key"
+                paths.add(path)
+                if (node.subtopics.isNotEmpty()) {
+                    collect(path, node.subtopics)
+                }
+            }
+        }
+
+        collect("", sources)
+        return paths
+    }
 }
 
 data class ConfigNode(
