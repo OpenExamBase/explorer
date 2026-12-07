@@ -843,6 +843,7 @@ private fun DocumentPane(
                         responses = emptyMap(),
                         locked = false,
                         revealAnswer = true,
+                        readOnly = true,
                         onResponseChange = { _, _ -> },
                     )
                 }
@@ -884,7 +885,7 @@ private fun DocumentHeader(
                 Column(horizontalAlignment = Alignment.End) {
                     Button(
                         onClick = onStartPractice,
-                        enabled = document.questions.isNotEmpty(),
+                        enabled = document.questionCount > 0,
                     ) {
                         Text("Practice")
                     }
@@ -1133,6 +1134,7 @@ private fun VignetteGroupCard(
     responses: Map<String, String>,
     locked: Boolean,
     revealAnswer: Boolean,
+    readOnly: Boolean = false,
     onResponseChange: (questionId: String, response: String) -> Unit,
 ) {
     Surface(
@@ -1184,6 +1186,7 @@ private fun VignetteGroupCard(
                         response = responses[question.id].orEmpty(),
                         locked = locked,
                         revealAnswer = revealAnswer,
+                        readOnly = readOnly,
                         onResponseChange = { value -> onResponseChange(question.id, value) },
                     )
                 }
@@ -1198,9 +1201,11 @@ private fun VignetteQuestionCard(
     response: String,
     locked: Boolean,
     revealAnswer: Boolean,
+    readOnly: Boolean = false,
     onResponseChange: (String) -> Unit,
 ) {
-    // A simpler card for questions inside a vignette group (no separate vignette display)
+    var showAnswer by remember { mutableStateOf(false) }
+
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHighest,
@@ -1226,34 +1231,12 @@ private fun VignetteQuestionCard(
                     StatPill("${question.totalMarks} marks")
                 }
             }
+
             Spacer(Modifier.height(12.dp))
             MarkdownText(
                 text = question.prompt,
                 style = MaterialTheme.typography.bodyLarge,
             )
-
-            if (question.isMultipleChoice) {
-                Spacer(Modifier.height(12.dp))
-                question.options.forEach { (key, text) ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                        verticalAlignment = Alignment.Top,
-                    ) {
-                        Text(
-                            text = key,
-                            modifier = Modifier.width(20.dp),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                        Text(
-                            text = text,
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                }
-            }
 
             if (question.parts.isNotEmpty()) {
                 Spacer(Modifier.height(16.dp))
@@ -1265,14 +1248,90 @@ private fun VignetteQuestionCard(
                 }
             }
 
+            if (question.isMultipleChoice) {
+                Spacer(Modifier.height(12.dp))
+                val correctAnswers = question.answer.map { it.trim().lowercase() }.toSet()
+                val selectedKeys = response.split(",").map { it.trim().lowercase() }.filter { it.isNotBlank() }.toSet()
+                question.options.forEach { (key, text) ->
+                    val isSelected = selectedKeys.contains(key.lowercase())
+                    if (readOnly) {
+                        // Read-only display (document view) - show options without marks initially
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        ) {
+                            Text(
+                                text = key,
+                                modifier = Modifier.width(20.dp),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            Text(
+                                text = text,
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (showAnswer && key.lowercase() in correctAnswers) {
+                                Text(
+                                    text = " ✓",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
+                    } else {
+                        // Interactive (practice mode)
+                        ChoiceOptionRow(
+                            label = key,
+                            text = text,
+                            selected = isSelected,
+                            enabled = !locked,
+                            onClick = {
+                                val newSelected = if (isSelected) selectedKeys - key.lowercase() else selectedKeys + key.lowercase()
+                                onResponseChange(newSelected.joinToString(","))
+                            },
+                            mark = when {
+                                !revealAnswer || correctAnswers.isEmpty() -> null
+                                key.lowercase() in correctAnswers -> true
+                                isSelected && key.lowercase() !in correctAnswers -> false
+                                else -> null
+                            },
+                        )
+                    }
+                    if (key != question.options.keys.last()) {
+                        Spacer(Modifier.height(if (readOnly) 2.dp else 6.dp))
+                    }
+                }
+                if (!readOnly && selectedKeys.isNotEmpty() && !locked) {
+                    Spacer(Modifier.height(4.dp))
+                    TextButton(onClick = { onResponseChange("") }) {
+                        Text("Clear selection")
+                    }
+                }
+            } else if (!readOnly) {
+                OutlinedTextField(
+                    value = response,
+                    onValueChange = onResponseChange,
+                    enabled = !locked,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp),
+                    label = { Text("Response for ${question.displayId}") },
+                    placeholder = { Text("Write your answer here. Blank lines are preserved in the saved YAML.") },
+                    shape = RoundedCornerShape(14.dp),
+                )
+            }
+
             if (question.answer.isNotEmpty()) {
                 Spacer(Modifier.height(12.dp))
-                var showAnswer by remember { mutableStateOf(false) }
-                TextButton(onClick = { showAnswer = !showAnswer }) {
-                    Text(if (showAnswer) "Hide Answer" else "Show Answer")
-                }
-                if (showAnswer && revealAnswer) {
-                    Spacer(Modifier.height(4.dp))
+                if (readOnly) {
+                    TextButton(onClick = { showAnswer = !showAnswer }) {
+                        Text(if (showAnswer) "Hide Answer" else "Show Answer")
+                    }
+                    if (showAnswer) {
+                        Spacer(Modifier.height(4.dp))
+                        AnswerPanel(question = question)
+                    }
+                } else if (revealAnswer) {
+                    Spacer(Modifier.height(16.dp))
                     AnswerPanel(question = question)
                 }
             }
