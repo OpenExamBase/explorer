@@ -15,6 +15,8 @@ data class QuestionDocument(
     val configTopics: List<String> = emptyList(),
     /** Whether to randomize question order in practice mode. */
     val randomizeOrder: Boolean = false,
+    /** Clinical scenarios (vignettes) each with their own grouped questions. */
+    val vignettes: List<Vignette> = emptyList(),
 ) {
     val title: String
         get() = metadata.title?.takeIf { it.isNotBlank() } ?: sourceName.substringAfterLast('/')
@@ -29,10 +31,10 @@ data class QuestionDocument(
                 .takeIf { it.isNotBlank() }
 
     val questionCount: Int
-        get() = questions.size
+        get() = questions.size + vignettes.sumOf { it.questionCount }
 
     val totalMarks: Int
-        get() = questions.sumOf { it.totalMarks }
+        get() = questions.sumOf { it.totalMarks } + vignettes.sumOf { it.totalMarks }
 
     fun matches(query: String): Boolean {
         val needle = query.trim()
@@ -66,8 +68,9 @@ data class Question(
     val marks: Int? = null,
     val parts: List<QuestionPart> = emptyList(),
     val options: Map<String, String> = emptyMap(),
-    val answer: String? = null,
-    /** Optional clinical scenario/vignette shared by multiple sub-questions. */
+    /** Correct answer(s). Can be a single string or list of strings for multiple correct answers. */
+    val answer: List<String> = emptyList(),
+    /** Optional clinical scenario/vignette (inline). */
     val vignette: String? = null,
 ) {
     val displayId: String
@@ -96,3 +99,22 @@ data class QuestionPart(
     val prompt: String,
     val marks: Int? = null,
 )
+
+/**
+ * A clinical scenario (vignette) with its associated questions grouped together.
+ * This allows multiple questions to share the same clinical context.
+ */
+data class Vignette(
+    val id: String,
+    val text: String,
+    val questions: List<Question>,
+) {
+    val displayId: String
+        get() = id.replaceFirstChar { it.uppercase() }
+
+    val totalMarks: Int
+        get() = questions.sumOf { it.totalMarks }
+
+    val questionCount: Int
+        get() = questions.size
+}

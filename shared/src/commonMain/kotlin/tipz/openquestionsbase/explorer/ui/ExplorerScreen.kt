@@ -71,6 +71,7 @@ import tipz.openquestionsbase.explorer.getPlatform
 import tipz.openquestionsbase.explorer.model.Question
 import tipz.openquestionsbase.explorer.model.QuestionDocument
 import tipz.openquestionsbase.explorer.model.QuestionPart
+import tipz.openquestionsbase.explorer.model.Vignette
 
 private data class PracticeSession(
     val sessionId: Long,
@@ -737,6 +738,13 @@ private fun DocumentPane(
     val filteredQuestions = remember(document, query) {
         document.questions.filter { it.matches(query) }
     }
+    // Filter vignettes - show if vignette text matches or any question in it matches
+    val filteredVignettes = remember(document, query) {
+        document.vignettes.filter { vignette ->
+            vignette.text.contains(query, ignoreCase = true) ||
+            vignette.questions.any { it.matches(query) }
+        }
+    }
 
     Box(
         modifier = modifier.background(MaterialTheme.colorScheme.background),
@@ -779,7 +787,8 @@ private fun DocumentPane(
                 )
             }
 
-            if (filteredQuestions.isEmpty()) {
+            val hasVisibleContent = filteredQuestions.isNotEmpty() || filteredVignettes.isNotEmpty()
+            if (!hasVisibleContent) {
                 item {
                     Text(
                         text = if (query.isBlank()) {
@@ -792,8 +801,20 @@ private fun DocumentPane(
                     )
                 }
             } else {
+                // Render filtered top-level questions
                 items(filteredQuestions, key = { it.id }) { question ->
                     QuestionCard(question)
+                }
+
+                // Render filtered vignette groups
+                items(filteredVignettes, key = { it.id }) { vignette ->
+                    VignetteGroupCard(
+                        vignette = vignette,
+                        responses = emptyMap(),
+                        locked = false,
+                        revealAnswer = true,
+                        onResponseChange = { _, _ -> },
+                    )
                 }
             }
 
@@ -894,16 +915,26 @@ private fun PracticePane(
     notice: String?,
     canSaveFiles: Boolean,
 ) {
-    val hasResponses = document.questions.any { responses[it.id].orEmpty().isNotBlank() }
+    // Include vignette questions in response check
+    val allQuestions = document.questions + document.vignettes.flatMap { it.questions }
+    val hasResponses = allQuestions.any { responses[it.id].orEmpty().isNotBlank() }
     val answersRevealed = session.expired || session.finished
     val locked = answersRevealed
 
-    // Randomize question order once per session if the setting is enabled
-    val practiceQuestions = remember(session.sessionId) {
+    // Randomize top-level questions once per session if the setting is enabled
+    // Vignette groups keep their internal order but can be shuffled as units
+    val practiceTopLevelQuestions = remember(session.sessionId) {
         if (document.randomizeOrder) {
             document.questions.shuffled()
         } else {
             document.questions
+        }
+    }
+    val practiceVignettes = remember(session.sessionId) {
+        if (document.randomizeOrder) {
+            document.vignettes.shuffled()
+        } else {
+            document.vignettes
         }
     }
 
@@ -1004,13 +1035,25 @@ private fun PracticePane(
                 }
             }
 
-            items(practiceQuestions, key = { it.id }) { question ->
+            // Render top-level questions
+            items(practiceTopLevelQuestions, key = { it.id }) { question ->
                 PracticeQuestionCard(
                     question = question,
                     response = responses[question.id].orEmpty(),
                     locked = locked,
                     revealAnswer = answersRevealed,
                     onResponseChange = { value -> onResponseChange(question.id, value) },
+                )
+            }
+
+            // Render vignette groups
+            items(practiceVignettes, key = { it.id }) { vignette ->
+                VignetteGroupCard(
+                    vignette = vignette,
+                    responses = responses,
+                    locked = locked,
+                    revealAnswer = answersRevealed,
+                    onResponseChange = onResponseChange,
                 )
             }
 
@@ -1022,7 +1065,7 @@ private fun PracticePane(
 }
 
 @Composable
-private fun VignetteCard(vignette: String) {
+private fun VignetteCard(vignetteText: String) {
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHighest,
@@ -1040,11 +1083,164 @@ private fun VignetteCard(vignette: String) {
             }
             Spacer(Modifier.height(8.dp))
             MarkdownText(
-                text = vignette,
+                text = vignetteText,
                 style = MaterialTheme.typography.bodyMedium.copy(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 ),
             )
+        }
+    }
+}
+
+@Composable
+private fun VignetteGroupCard(
+    vignette: Vignette,
+    responses: Map<String, String>,
+    locked: Boolean,
+    revealAnswer: Boolean,
+    onResponseChange: (questionId: String, response: String) -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        tonalElevation = 1.dp,
+    ) {
+        Column(Modifier.fillMaxWidth().padding(20.dp)) {
+            // Vignette header
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                ) {
+                    Text(
+                        text = vignette.displayId,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text = "${vignette.questionCount} questions · ${vignette.totalMarks} marks",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.weight(1f))
+                if (locked) {
+                    StatPill("Locked")
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            
+            // Vignette text (clinical scenario)
+            VignetteCard(vignette.text)
+            
+            // Questions in this vignette
+            Spacer(Modifier.height(16.dp))
+            Column(
+                Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                vignette.questions.forEach { question ->
+                    VignetteQuestionCard(
+                        question = question,
+                        response = responses[question.id].orEmpty(),
+                        locked = locked,
+                        revealAnswer = revealAnswer,
+                        onResponseChange = { value -> onResponseChange(question.id, value) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VignetteQuestionCard(
+    question: Question,
+    response: String,
+    locked: Boolean,
+    revealAnswer: Boolean,
+    onResponseChange: (String) -> Unit,
+) {
+    // A simpler card for questions inside a vignette group (no separate vignette display)
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        tonalElevation = 0.dp,
+    ) {
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.secondary,
+                    contentColor = MaterialTheme.colorScheme.onSecondary,
+                ) {
+                    Text(
+                        text = question.displayId,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                if (question.totalMarks > 0) {
+                    Spacer(Modifier.width(8.dp))
+                    StatPill("${question.totalMarks} marks")
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            MarkdownText(
+                text = question.prompt,
+                style = MaterialTheme.typography.bodyLarge,
+            )
+
+            if (question.isMultipleChoice) {
+                Spacer(Modifier.height(12.dp))
+                question.options.forEach { (key, text) ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Text(
+                            text = key,
+                            modifier = Modifier.width(20.dp),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Text(
+                            text = text,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+
+            if (question.parts.isNotEmpty()) {
+                Spacer(Modifier.height(16.dp))
+                question.parts.forEachIndexed { index, part ->
+                    PartRow(index = index, part = part)
+                    if (index != question.parts.lastIndex) {
+                        Spacer(Modifier.height(12.dp))
+                    }
+                }
+            }
+
+            if (question.answer.isNotEmpty()) {
+                Spacer(Modifier.height(12.dp))
+                var showAnswer by remember { mutableStateOf(false) }
+                TextButton(onClick = { showAnswer = !showAnswer }) {
+                    Text(if (showAnswer) "Hide Answer" else "Show Answer")
+                }
+                if (showAnswer && revealAnswer) {
+                    Spacer(Modifier.height(4.dp))
+                    AnswerPanel(question = question)
+                }
+            }
         }
     }
 }
@@ -1091,7 +1287,7 @@ private fun PracticeQuestionCard(
 
             if (question.vignette != null) {
                 Spacer(Modifier.height(12.dp))
-                VignetteCard(question.vignette!!)
+                VignetteCard(question.vignette)
             }
 
             Spacer(Modifier.height(12.dp))
@@ -1112,24 +1308,32 @@ private fun PracticeQuestionCard(
 
             Spacer(Modifier.height(16.dp))
             if (question.isMultipleChoice) {
+                val hasMultipleCorrect = question.answer.size > 1
                 Text(
-                    text = "Choose one answer",
+                    text = if (hasMultipleCorrect) "Choose all that apply" else "Choose one answer",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(8.dp))
-                val correctAnswer = question.answer?.trim()
+                val correctAnswers = question.answer.map { it.trim().lowercase() }.toSet()
+                // For multiple correct answers, response is a comma-separated list of selected keys
+                val selectedKeys = response.split(",").map { it.trim().lowercase() }.filter { it.isNotBlank() }.toSet()
                 question.options.forEach { (key, text) ->
+                    val isSelected = selectedKeys.contains(key.lowercase())
                     ChoiceOptionRow(
                         label = key,
                         text = text,
-                        selected = response.equals(key, ignoreCase = true),
+                        selected = isSelected,
                         enabled = !locked,
-                        onClick = { onResponseChange(key) },
+                        onClick = {
+                            // Toggle selection for this key
+                            val newSelected = if (isSelected) selectedKeys - key.lowercase() else selectedKeys + key.lowercase()
+                            onResponseChange(newSelected.joinToString(","))
+                        },
                         mark = when {
-                            !revealAnswer || correctAnswer == null -> null
-                            key.equals(correctAnswer, ignoreCase = true) -> true
-                            response.equals(key, ignoreCase = true) -> false
+                            !revealAnswer || correctAnswers.isEmpty() -> null
+                            key.lowercase() in correctAnswers -> true
+                            isSelected && key.lowercase() !in correctAnswers -> false
                             else -> null
                         },
                     )
@@ -1137,7 +1341,7 @@ private fun PracticeQuestionCard(
                         Spacer(Modifier.height(6.dp))
                     }
                 }
-                if (response.isNotBlank() && !locked) {
+                if (selectedKeys.isNotEmpty() && !locked) {
                     Spacer(Modifier.height(4.dp))
                     TextButton(onClick = { onResponseChange("") }) {
                         Text("Clear selection")
@@ -1155,7 +1359,7 @@ private fun PracticeQuestionCard(
                 )
             }
 
-            if (revealAnswer && question.answer != null) {
+            if (revealAnswer && question.answer.isNotEmpty()) {
                 Spacer(Modifier.height(16.dp))
                 AnswerPanel(question = question)
             }
@@ -1227,7 +1431,7 @@ private fun QuestionCard(question: Question) {
 
             if (question.vignette != null) {
                 Spacer(Modifier.height(12.dp))
-                VignetteCard(question.vignette!!)
+                VignetteCard(question.vignette)
             }
 
             Spacer(Modifier.height(12.dp))
@@ -1269,7 +1473,7 @@ private fun QuestionCard(question: Question) {
                 }
             }
 
-            if (question.answer != null) {
+            if (question.answer.isNotEmpty()) {
                 Spacer(Modifier.height(12.dp))
                 TextButton(onClick = { showAnswer = !showAnswer }) {
                     Text(if (showAnswer) "Hide Answer" else "Show Answer")
@@ -1355,14 +1559,18 @@ private fun AnswerPanel(
     question: Question,
     modifier: Modifier = Modifier,
 ) {
-    val answer = question.answer.orEmpty()
-    val answerText = if (question.isMultipleChoice) {
-        question.options.entries
-            .firstOrNull { (key, _) -> key.equals(answer, ignoreCase = true) }
-            ?.let { (key, text) -> "$key. $text" }
-            ?: answer
+    val answers = question.answer
+    val answerText = if (question.isMultipleChoice && answers.isNotEmpty()) {
+        answers.map { ans ->
+            question.options.entries
+                .firstOrNull { (key, _) -> key.equals(ans, ignoreCase = true) }
+                ?.let { (key, text) -> "$key. $text" }
+                ?: ans
+        }.joinToString("\n")
+    } else if (answers.isNotEmpty()) {
+        answers.joinToString("\n")
     } else {
-        answer
+        ""
     }
 
     Surface(
@@ -1373,7 +1581,7 @@ private fun AnswerPanel(
     ) {
         Column(Modifier.padding(14.dp)) {
             Text(
-                text = "Answer",
+                text = if (answers.size > 1) "Answers" else "Answer",
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
             )
