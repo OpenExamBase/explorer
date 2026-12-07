@@ -1526,6 +1526,7 @@ private fun QuestionCard(question: Question) {
 
             if (question.isMultipleChoice) {
                 Spacer(Modifier.height(12.dp))
+                val correctAnswers = question.answer.map { it.trim().lowercase() }.toSet()
                 question.options.forEach { (key, text) ->
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
@@ -1543,6 +1544,13 @@ private fun QuestionCard(question: Question) {
                             style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.weight(1f),
                         )
+                        if (showAnswer && key.lowercase() in correctAnswers) {
+                            Text(
+                                text = " ✓",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
                     }
                 }
             }
