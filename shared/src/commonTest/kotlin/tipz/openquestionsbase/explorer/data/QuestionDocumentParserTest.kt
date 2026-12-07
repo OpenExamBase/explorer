@@ -293,4 +293,74 @@ class QuestionDocumentParserTest {
 
         assertEquals(listOf("q1-3", "q1", "q1-2"), document.questions.map { it.id })
     }
+
+    @Test
+    fun parsesQuestionWithVignette() {
+        val yaml = """
+            questions:
+              - vignette: "A 65-year-old patient with hypertension is started on spironolactone."
+                prompt: He should avoid which of the following foods?
+                options:
+                  a: Bananas
+                  b: Apples
+                  c: Bread
+                  d: Rice
+                marks: 1
+                answer: a
+              - vignette: "A 65-year-old patient with hypertension is started on spironolactone."
+                prompt: He should have more of which foods?
+                options:
+                  a: Bananas
+                  b: Apples
+                  c: Bread
+                  d: Rice
+                marks: 1
+                answer: a
+        """.trimIndent()
+
+        val document = QuestionDocumentParser.parse(yaml, "quizzes/vignette.yaml")
+
+        assertEquals(2, document.questions.size)
+        assertEquals("A 65-year-old patient with hypertension is started on spironolactone.", document.questions[0].vignette)
+        assertEquals("A 65-year-old patient with hypertension is started on spironolactone.", document.questions[1].vignette)
+        assertEquals("He should avoid which of the following foods?", document.questions[0].prompt)
+        assertEquals("He should have more of which foods?", document.questions[1].prompt)
+    }
+
+    @Test
+    fun parsesQuestionWithoutVignette() {
+        val yaml = """
+            questions:
+              - prompt: Regular question without vignette
+        """.trimIndent()
+
+        val document = QuestionDocumentParser.parse(yaml, "quizzes/test.yaml")
+
+        assertEquals(null, document.questions.single().vignette)
+    }
+
+    @Test
+    fun parsesVignetteWithMultipleParagraphs() {
+        val yaml = """
+            questions:
+              - vignette: |
+                  A 65-year-old patient with hypertension is started on spironolactone.
+
+                  Labs show K+ 5.2 mmol/L.
+                prompt: What is the most likely cause?
+                options:
+                  a: Spironolactone-induced hyperkalemia
+                  b: Renal failure
+                  c: High dietary potassium
+                answer: a
+        """.trimIndent()
+
+        val document = QuestionDocumentParser.parse(yaml, "quizzes/test.yaml")
+
+        assertEquals(
+            "A 65-year-old patient with hypertension is started on spironolactone.\n\n" +
+            "Labs show K+ 5.2 mmol/L.",
+            document.questions.single().vignette
+        )
+    }
 }

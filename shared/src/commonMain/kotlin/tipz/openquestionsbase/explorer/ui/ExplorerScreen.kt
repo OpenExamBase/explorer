@@ -1022,6 +1022,34 @@ private fun PracticePane(
 }
 
 @Composable
+private fun VignetteCard(vignette: String) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        tonalElevation = 0.dp,
+    ) {
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            Row {
+                Text(
+                    text = "📋 Clinical Scenario",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            MarkdownText(
+                text = vignette,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                ),
+            )
+        }
+    }
+}
+
+@Composable
 private fun PracticeQuestionCard(
     question: Question,
     response: String,
@@ -1059,6 +1087,11 @@ private fun PracticeQuestionCard(
                 if (locked) {
                     StatPill("Locked")
                 }
+            }
+
+            if (question.vignette != null) {
+                Spacer(Modifier.height(12.dp))
+                VignetteCard(question.vignette!!)
             }
 
             Spacer(Modifier.height(12.dp))
@@ -1190,6 +1223,11 @@ private fun QuestionCard(question: Question) {
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+
+            if (question.vignette != null) {
+                Spacer(Modifier.height(12.dp))
+                VignetteCard(question.vignette!!)
             }
 
             Spacer(Modifier.height(12.dp))

@@ -67,6 +67,8 @@ data class Question(
     val parts: List<QuestionPart> = emptyList(),
     val options: Map<String, String> = emptyMap(),
     val answer: String? = null,
+    /** Optional clinical scenario/vignette shared by multiple sub-questions. */
+    val vignette: String? = null,
 ) {
     val displayId: String
         get() = id.replaceFirstChar { it.uppercase() }

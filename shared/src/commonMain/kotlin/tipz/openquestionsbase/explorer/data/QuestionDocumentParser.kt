@@ -96,6 +96,9 @@ object QuestionDocumentParser {
         val answer = map.string("answer")
             ?.let(::normalizePrompt)
             ?.takeIf { it.isNotBlank() }
+        val vignette = map.string("vignette")
+            ?.let(::normalizePrompt)
+            ?.takeIf { it.isNotBlank() }
 
         return Question(
             id = id,
@@ -104,6 +107,7 @@ object QuestionDocumentParser {
             parts = parts,
             options = options,
             answer = answer,
+            vignette = vignette,
         )
     }
 
