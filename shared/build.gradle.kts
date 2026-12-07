@@ -64,6 +64,10 @@ kotlin {
             implementation(libs.androidx.lifecycle.viewmodelCompose)
             implementation(libs.androidx.lifecycle.runtimeCompose)
         }
+        jvmMain.dependencies {
+            implementation("com.itextpdf:itext7-core:7.2.5")
+            implementation("org.slf4j:slf4j-simple:2.0.13")
+        }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
         }

@@ -61,8 +61,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import tipz.openquestionsbase.explorer.data.DatabasePickResult
 import tipz.openquestionsbase.explorer.data.PracticeTime
 import tipz.openquestionsbase.explorer.data.QuestionRepository
@@ -313,15 +315,30 @@ fun ExplorerScreen(
                             canSaveFiles = responseSaver.isSupported,
                         )
                     } else {
-                        DocumentPane(
-                            modifier = Modifier.weight(1f).fillMaxHeight(),
-                            document = activeDocument,
-                            query = questionQuery,
-                            onQueryChange = { questionQuery = it },
-                            onShowRaw = { activeDocument?.let { rawDocument = it } },
-                            onStartPractice = { activeDocument?.let(::startPractice) },
+                        activeDocument?.let { doc ->
+                            DocumentPane(
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                                document = doc,
+                                query = questionQuery,
+                                onQueryChange = { questionQuery = it },
+                                onShowRaw = { rawDocument = doc },
+                                onStartPractice = { startPractice(doc) },
+                                onOpenImport = { showImport = true },
+                                onOpenDatabase = ::openDatabase,
+                                onExportPdf = {
+                                    scope.launch {
+                                        val result = exportDocumentToPdf(doc)
+                                        when (result) {
+                                            is PdfExportResult.Success -> practiceNotice = "PDF exported to ${result.fileName}"
+                                            is PdfExportResult.Failure -> practiceNotice = result.message
+                                        }
+                                    }
+                                },
+                            )
+                        } ?: EmptyState(
                             onOpenImport = { showImport = true },
                             onOpenDatabase = ::openDatabase,
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
                         )
                     }
                 }
@@ -358,16 +375,27 @@ fun ExplorerScreen(
                     notice = pickerNotice,
                 )
 
-                else -> DocumentPane(
-                    modifier = Modifier.fillMaxSize().padding(padding),
-                    document = activeDocument,
-                    query = questionQuery,
-                    onQueryChange = { questionQuery = it },
-                    onShowRaw = { rawDocument = activeDocument },
-                    onStartPractice = { startPractice(activeDocument) },
-                    onOpenImport = { showImport = true },
-                    onOpenDatabase = ::openDatabase,
-                )
+                else -> activeDocument.let { doc ->
+                        DocumentPane(
+                            modifier = Modifier.fillMaxSize().padding(padding),
+                            document = doc,
+                            query = questionQuery,
+                            onQueryChange = { questionQuery = it },
+                            onShowRaw = { rawDocument = doc },
+                            onStartPractice = { startPractice(doc) },
+                            onOpenImport = { showImport = true },
+                            onOpenDatabase = ::openDatabase,
+                            onExportPdf = {
+                                scope.launch {
+                                    val result = exportDocumentToPdf(doc)
+                                    when (result) {
+                                        is PdfExportResult.Success -> practiceNotice = "PDF exported to ${result.fileName}"
+                                        is PdfExportResult.Failure -> practiceNotice = result.message
+                                    }
+                                }
+                            },
+                        )
+                    }
             }
         }
     }
@@ -725,6 +753,7 @@ private fun DocumentPane(
     onStartPractice: () -> Unit,
     onOpenImport: () -> Unit,
     onOpenDatabase: () -> Unit,
+    onExportPdf: () -> Unit,
 ) {
     if (document == null) {
         EmptyState(
@@ -760,6 +789,7 @@ private fun DocumentPane(
                     document = document,
                     onShowRaw = onShowRaw,
                     onStartPractice = onStartPractice,
+                    onExportPdf = onExportPdf,
                 )
             }
 
@@ -830,6 +860,7 @@ private fun DocumentHeader(
     document: QuestionDocument,
     onShowRaw: () -> Unit,
     onStartPractice: () -> Unit,
+    onExportPdf: () -> Unit,
 ) {
     Surface(
         shape = RoundedCornerShape(24.dp),
@@ -859,6 +890,10 @@ private fun DocumentHeader(
                     }
                     TextButton(onClick = onShowRaw) {
                         Text("View YAML")
+                    }
+                    val exportScope = rememberCoroutineScope()
+                    TextButton(onClick = { exportScope.launch { onExportPdf() } }) {
+                        Text("Export PDF")
                     }
                 }
             }
@@ -1786,6 +1821,34 @@ private fun RawYamlDialog(
             }
         },
     )
+}
+
+fun generatePdfFileName(document: QuestionDocument): String {
+    val rawBase = document.sourceName
+        .substringAfterLast('/')
+        .substringBeforeLast('.')
+        .ifBlank { document.title }
+    val base = rawBase
+        .replace(Regex("[^A-Za-z0-9._-]"), "-")
+        .trim('-')
+        .ifBlank { "questions" }
+    return "$base.pdf"
+}
+
+sealed interface PdfExportResult {
+    data class Success(val fileName: String) : PdfExportResult
+    data class Failure(val message: String) : PdfExportResult
+}
+
+suspend fun exportDocumentToPdf(document: QuestionDocument): PdfExportResult = withContext(Dispatchers.Default) {
+    val suggestedName = generatePdfFileName(document)
+    val savePath = getPlatform().choosePdfSaveLocation(suggestedName) ?: return@withContext PdfExportResult.Failure("Save location not chosen")
+    val success = getPlatform().exportToPdf(document, savePath)
+    if (success) {
+        PdfExportResult.Success(savePath)
+    } else {
+        PdfExportResult.Failure("PDF export failed or not supported on this platform")
+    }
 }
 
 private val sampleYaml = """
