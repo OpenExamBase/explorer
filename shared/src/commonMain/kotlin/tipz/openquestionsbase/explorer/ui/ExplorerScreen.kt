@@ -1110,7 +1110,7 @@ private fun VignetteCard(vignetteText: String) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Row {
                 Text(
-                    text = "📋 Clinical Scenario",
+                    text = "📋 Scenario / Directions",
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Bold,

@@ -118,7 +118,7 @@ class JVMPlatform: Platform {
             // Vignette groups
             document.vignettes.forEach { vignette ->
                 // Vignette header
-                val vignetteHeader = Paragraph("Clinical Scenario: ${vignette.text}")
+                val vignetteHeader = Paragraph("Scenario / Directions: ${vignette.text}")
                     .setFont(boldFont)
                     .setFontSize(12f)
                     .setMarginTop(16f)
