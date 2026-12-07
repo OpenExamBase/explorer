@@ -70,8 +70,6 @@ data class Question(
     val options: Map<String, String> = emptyMap(),
     /** Correct answer(s). Can be a single string or list of strings for multiple correct answers. */
     val answer: List<String> = emptyList(),
-    /** Optional clinical scenario/vignette (inline). */
-    val vignette: String? = null,
 ) {
     val displayId: String
         get() = id.replaceFirstChar { it.uppercase() }

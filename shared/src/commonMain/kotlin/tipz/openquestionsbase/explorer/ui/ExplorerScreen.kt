@@ -1285,11 +1285,6 @@ private fun PracticeQuestionCard(
                 }
             }
 
-            if (question.vignette != null) {
-                Spacer(Modifier.height(12.dp))
-                VignetteCard(question.vignette)
-            }
-
             Spacer(Modifier.height(12.dp))
             MarkdownText(
                 text = question.prompt,
@@ -1427,11 +1422,6 @@ private fun QuestionCard(question: Question) {
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-            }
-
-            if (question.vignette != null) {
-                Spacer(Modifier.height(12.dp))
-                VignetteCard(question.vignette)
             }
 
             Spacer(Modifier.height(12.dp))

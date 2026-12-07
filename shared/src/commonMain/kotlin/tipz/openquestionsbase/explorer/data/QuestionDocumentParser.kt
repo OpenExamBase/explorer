@@ -41,44 +41,54 @@ object QuestionDocumentParser {
         val settingsMap = root.map("settings")
         val randomizeOrder = settingsMap.boolean("randomize_order") ?: false
 
-        // Parse top-level questions (questions not in any vignette)
+        // Parse questions list - supports inline vignette groups:
+        // questions:
+        //   - prompt: Regular question
+        //   - id: my-vignette
+        //     vignette: "Clinical scenario"
+        //     questions:
+        //       - prompt: Question 1
+        //       - prompt: Question 2
         val questionNodes = root.sequence("questions")
-
-        // Parse grouped vignettes (clinical scenarios with their questions)
-        val vignetteNodes = root.sequence("vignettes")
-        
-        // It's ok to have no top-level questions if we have vignettes with questions
-        val allQuestionNodes = questionNodes + vignetteNodes.flatMap { it.asMapping().sequence("questions") }
-        if (allQuestionNodes.isEmpty()) {
+        if (questionNodes.isEmpty()) {
             throw YamlParseException("No 'questions' list was found in this document")
         }
 
-        // Collect explicitly defined ids from all questions (top-level + vignette questions)
+        // Split into regular questions and inline vignette groups
+        val inlineVignetteGroups = questionNodes
+            .filter { it.asMapping().containsKey("vignette") && it.asMapping().containsKey("questions") }
+            .map { it.asMapping() }
+        
+        val regularQuestionNodes = questionNodes
+            .filter { !(it.asMapping().containsKey("vignette") && it.asMapping().containsKey("questions")) }
+
+        // Collect explicitly defined ids from all questions (regular + inline vignette questions)
+        val allQuestionNodes = regularQuestionNodes + inlineVignetteGroups.flatMap { it.sequence("questions") }
         val explicitIds = allQuestionNodes
             .mapIndexedNotNull { _, node ->
                 node.asMapping().string("id")?.trim()?.takeIf { it.isNotEmpty() }
             }
             .toSet()
 
-        // Track used IDs globally to avoid collisions between top-level and vignette questions
+        // Track used IDs globally to avoid collisions
         val usedIds = explicitIds.toMutableSet()
         // Global position counter for auto-generated IDs (position-based)
         var globalQuestionPosition = 0
 
-        val questions = questionNodes.mapIndexed { index, node ->
+        // Parse regular questions first
+        val questions = regularQuestionNodes.mapIndexed { index, node ->
             val question = parseQuestion(node, globalQuestionPosition, usedIds)
             usedIds.add(question.id)
             globalQuestionPosition++
             question
         }
 
-        // Parse vignettes with shared usedIds and global position counter
-        val positionHolder = IntArray(1)
-        positionHolder[0] = globalQuestionPosition
-        val vignettes = parseVignettes(vignetteNodes, usedIds, positionHolder)
+        // Parse inline vignette groups
+        val inlineVignettes = parseInlineVignetteGroups(inlineVignetteGroups, usedIds, globalQuestionPosition)
+        globalQuestionPosition += inlineVignettes.sumOf { it.questions.size }
 
         // Validate no duplicate IDs across all questions (explicit duplicates)
-        val allQuestions = questions + vignettes.flatMap { it.questions }
+        val allQuestions = questions + inlineVignettes.flatMap { it.questions }
         val allDuplicateId = allQuestions
             .groupBy { it.id }
             .entries
@@ -97,26 +107,36 @@ object QuestionDocumentParser {
             questions = questions,
             rawYaml = yaml,
             randomizeOrder = randomizeOrder,
-            vignettes = vignettes,
+            vignettes = inlineVignettes,
         )
     }
 
-    private fun parseVignettes(
-        vignetteNodes: List<YamlValue>,
+    /**
+     * Parses inline vignette groups from the questions list:
+     * questions:
+     *   - id: my-vignette          # optional, auto-generated as v1, v2, ...
+     *     vignette: "Clinical scenario"
+     *     questions:
+     *       - prompt: Question 1
+     *       - prompt: Question 2
+     */
+    private fun parseInlineVignetteGroups(
+        inlineVignetteGroups: List<Map<String, YamlValue>>,
         usedIds: MutableSet<String>,
-        positionHolder: IntArray  // Mutable holder for the global question position counter
+        globalQuestionPosition: Int
     ): List<Vignette> {
+        val positionHolder = IntArray(1)
+        positionHolder[0] = globalQuestionPosition
         
-        return vignetteNodes.mapIndexed { index, node ->
-            val map = node.asMapping()
+        return inlineVignetteGroups.mapIndexed { index, map ->
             val id = map.string("id")?.trim()?.takeIf { it.isNotEmpty() } ?: "v${index + 1}"
-            val text = map.string("text")
+            val text = map.string("vignette")
                 ?.let(::normalizePrompt)
                 ?.takeIf { it.isNotBlank() }
-                ?: throw YamlParseException("Vignette '$id' has no text")
+                ?: throw YamlParseException("Inline vignette group '$id' has no vignette text")
             val questionNodes = map.sequence("questions")
             if (questionNodes.isEmpty()) {
-                throw YamlParseException("Vignette '$id' has no questions")
+                throw YamlParseException("Inline vignette group '$id' has no questions")
             }
 
             val questions = questionNodes.mapIndexed { qIndex, qNode ->
@@ -126,14 +146,14 @@ object QuestionDocumentParser {
                 question
             }
 
-            // Check for duplicates within this vignette (shouldn't happen with usedIds tracking)
+            // Check for duplicates within this vignette
             val dup = questions
                 .groupBy { it.id }
                 .entries
                 .firstOrNull { it.value.size > 1 }
                 ?.key
             if (dup != null) {
-                throw YamlParseException("Duplicate question id '$dup' in vignette '$id'")
+                throw YamlParseException("Duplicate question id '$dup' in inline vignette group '$id'")
             }
 
             Vignette(id = id, text = text, questions = questions)
@@ -170,11 +190,6 @@ object QuestionDocumentParser {
             }
         } ?: emptyList()
 
-        // Inline vignette (for backward compatibility or standalone questions with their own vignette)
-        val inlineVignette = map.string("vignette")
-            ?.let(::normalizePrompt)
-            ?.takeIf { it.isNotBlank() }
-
         return Question(
             id = id,
             prompt = prompt,
@@ -182,7 +197,6 @@ object QuestionDocumentParser {
             parts = parts,
             options = options,
             answer = answer,
-            vignette = inlineVignette,
         )
     }
 
