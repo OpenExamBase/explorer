@@ -8,12 +8,14 @@ import com.itextpdf.kernel.pdf.PdfDocument
 import com.itextpdf.kernel.pdf.PdfWriter
 import com.itextpdf.layout.Document
 import com.itextpdf.layout.element.List
+import com.itextpdf.layout.element.ListItem
 import com.itextpdf.layout.element.Paragraph
 import com.itextpdf.layout.properties.TextAlignment
 import tipz.openquestionsbase.explorer.model.Question
 import tipz.openquestionsbase.explorer.model.QuestionDocument
 import tipz.openquestionsbase.explorer.model.QuestionPart
 import tipz.openquestionsbase.explorer.model.Vignette
+import tipz.openquestionsbase.explorer.ui.markdownParagraph
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.CompletableFuture
@@ -53,6 +55,7 @@ class JVMPlatform: Platform {
             // Register fonts
             val font = PdfFontFactory.createFont(StandardFonts.HELVETICA)
             val boldFont = PdfFontFactory.createFont(StandardFonts.HELVETICA_BOLD)
+            val codeFont = PdfFontFactory.createFont(StandardFonts.COURIER)
             
             // Title
             val title = Paragraph(document.title)
@@ -111,23 +114,22 @@ class JVMPlatform: Platform {
             
             // Top-level questions
             document.questions.forEach { question ->
-                addQuestion(pdfDoc, question, questionNumber, font, boldFont)
+                addQuestion(pdfDoc, question, questionNumber, font, boldFont, codeFont)
                 questionNumber++
             }
             
             // Vignette groups
             document.vignettes.forEach { vignette ->
-                // Vignette header
-                val vignetteHeader = Paragraph("Scenario / Directions: ${vignette.text}")
-                    .setFont(boldFont)
-                    .setFontSize(12f)
-                    .setMarginTop(16f)
-                    .setMarginBottom(8f)
-                    .setFontColor(DeviceRgb(0, 0, 255))
+                // Vignette header with markdown support
+                val vignetteHeader = markdownParagraph("Scenario / Directions: ${vignette.text}", boldFont, boldFont, codeFont)
+                vignetteHeader.setFontSize(12f)
+                vignetteHeader.setMarginTop(16f)
+                vignetteHeader.setMarginBottom(8f)
+                vignetteHeader.setFontColor(DeviceRgb(0, 0, 255))
                 pdfDoc.add(vignetteHeader)
                 
                 vignette.questions.forEach { question ->
-                    addQuestion(pdfDoc, question, questionNumber, font, boldFont)
+                    addQuestion(pdfDoc, question, questionNumber, font, boldFont, codeFont)
                     questionNumber++
                 }
             }
@@ -157,10 +159,10 @@ class JVMPlatform: Platform {
                         question.answer.joinToString(", ")
                     }
                     
-                    val answerPara = Paragraph("${answerNumber}. ${question.displayId}: $answerText")
-                        .setFont(font)
-                        .setFontSize(11f)
-                        .setMarginBottom(8f)
+                    // Use markdownParagraph for answer text to support formatting
+                    val answerPara = markdownParagraph("${answerNumber}. ${question.displayId}: $answerText", font, boldFont, codeFont)
+                    answerPara.setFontSize(11f)
+                    answerPara.setMarginBottom(8f)
                     pdfDoc.add(answerPara)
                     answerNumber++
                 }
@@ -180,14 +182,14 @@ class JVMPlatform: Platform {
         question: Question,
         number: Int,
         font: com.itextpdf.kernel.font.PdfFont,
-        boldFont: com.itextpdf.kernel.font.PdfFont
+        boldFont: com.itextpdf.kernel.font.PdfFont,
+        codeFont: com.itextpdf.kernel.font.PdfFont
     ) {
-        // Question header with number and marks
-        val header = Paragraph("$number. ${question.prompt}")
-            .setFont(boldFont)
-            .setFontSize(12f)
-            .setMarginTop(12f)
-            .setMarginBottom(6f)
+        // Question header with number and marks - use regular font so markdown bold works
+        val header = markdownParagraph("$number. ${question.prompt}", font, boldFont, codeFont)
+        header.setFontSize(12f)
+        header.setMarginTop(12f)
+        header.setMarginBottom(6f)
         pdfDoc.add(header)
         
         // Marks info
@@ -208,19 +210,25 @@ class JVMPlatform: Platform {
         if (question.isMultipleChoice) {
             val list = List().setSymbolIndent(12f).setListSymbol("\u2022").setMarginBottom(8f)
             question.options.forEach { (key, text) ->
-                list.add("$key) $text")
+                // Use markdownParagraph for option text to support formatting
+                val optionPara = markdownParagraph("$key) $text", font, boldFont, codeFont)
+                optionPara.setFontSize(11f)
+                optionPara.setMarginLeft(24f)
+                optionPara.setMarginBottom(2f)
+                val item = ListItem()
+                item.add(optionPara)
+                list.add(item)
             }
             pdfDoc.add(list)
         }
         
         // Parts
         question.parts.forEachIndexed { index, part ->
-            val partHeader = Paragraph("  ${('a' + index).toString()}) ${part.prompt}")
-                .setFont(font)
-                .setFontSize(11f)
-                .setMarginTop(6f)
-                .setMarginBottom(4f)
-                .setMarginLeft(24f)
+            val partHeader = markdownParagraph("  ${('a' + index).toString()}) ${part.prompt}", font, boldFont, codeFont)
+            partHeader.setFontSize(11f)
+            partHeader.setMarginTop(6f)
+            partHeader.setMarginBottom(4f)
+            partHeader.setMarginLeft(24f)
             pdfDoc.add(partHeader)
             
             part.marks?.let { marks ->
